@@ -6,6 +6,7 @@ Tools that supplement [YNAB](https://www.ynab.com).
 
 A browser-based what-if planner. Drop in a YNAB register export (CSV) and it projects your next 12 months of savings from your last 12 months of spending, by category.
 
+- Every category with spending in the file is included. Transfers between accounts (credit card payments, savings, loans) are not counted as expenses.
 - Move each category up or down by a percentage and see the savings impact right away
 - Mark categories as Fixed, Flexible, One-time or Exclude
 - Settings for a raise, extra expected income, flexible-spending trims, inflation, and planned or unexpected events (repairs, windfalls, months without pay)

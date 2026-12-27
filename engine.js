@@ -19,9 +19,7 @@
   const num = s => { if (!s) return 0; const neg = /^\s*-|\(/.test(s); const v = parseFloat(String(s).replace(/[^0-9.]/g, "")) || 0; return neg ? -v : v; };
 
   const SAVINGS_RE = /saving|invest|brokerage|hysa|\bira\b|401k|roth|vanguard|fidelity|schwab|wealthfront|betterment|emergency fund/i;
-  const CARD_RE = /cc:|card|credit|visa|amex|mastercard/i;
-  const LOAN_RE = /loan|mortgage|home|auto|heloc|student/i;
-
+  
   function analyze(text) {
     const R = parseCSV(text.replace(/^\uFEFF/, ""));
     if (!R.length) throw new Error("The file is empty.");
@@ -58,19 +56,16 @@
       if (t.ym < start) continue;
       const mi = t.ym - start;
       if (/^starting balance$/i.test(t.payee)) continue;
-      let key, group;
-      const isXfer = /^transfer\s*:/i.test(t.payee) && !t.cat;
-      if (isXfer) {
+      // Transfers between accounts (credit card payments, savings, loans) are not expenses → skip
+      if (/^transfer\s*:/i.test(t.payee) && !t.cat) {
         const target = t.payee.replace(/^transfer\s*:\s*/i, "");
-        if (accounts.has(target)) { skippedInternal++; continue; }       // both sides in file → not spending
-        if (SAVINGS_RE.test(target)) { savings[mi] -= t.amt; continue; }  // money parked in savings
-        group = "Transfers";
-        key = CARD_RE.test(target) ? "Credit card payments" : LOAN_RE.test(target) ? "Loan & mortgage payments" : "Other transfers";
-      } else if (t.group === "Inflow" || /ready to assign|to be budgeted/i.test(t.cat)) {
-        incTx.push({ payee: t.payee, mi, amt: t.amt }); continue;
-      } else {
-        group = t.group || "Uncategorized"; key = t.cat || "Uncategorized";
+        if (SAVINGS_RE.test(target)) savings[mi] -= t.amt; else skippedInternal++;
+        continue;
       }
+      if (t.group === "Inflow" || /ready to assign|to be budgeted/i.test(t.cat)) {
+        incTx.push({ payee: t.payee, mi, amt: t.amt }); continue;
+      }
+      const group = t.group || "Uncategorized", key = t.cat || "Uncategorized";
       const id = group + ": " + key;
       (cats[id] ||= { id, group, name: key, m: z() }).m[mi] -= t.amt;   // spending positive, refunds net out
     }
@@ -90,7 +85,7 @@
       const sd = Math.sqrt(act.reduce((a, b) => a + (b - mean) ** 2, 0) / (act.length || 1));
       c.cv = mean ? sd / Math.abs(mean) : 0;
       c.run = (c.m[9] + c.m[10] + c.m[11]) / 3;
-      c.type = c.active >= 10 && c.cv < 0.35 ? "fixed" : c.active <= 2 && c.group !== "Transfers" ? "once" : "flex";
+      c.type = c.active >= 10 && c.cv < 0.35 ? "fixed" : "flex";
       return c;
     }).filter(c => Math.abs(c.total) >= 1).sort((a, b) => a.group.localeCompare(b.group) || b.total - a.total);
 
