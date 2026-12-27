@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ynab_projection · 12-month projections for YNAB</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="engine.js"></script>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1d2433;--mute:#6b7385;--line:#e6e8ef;--brand:#3b5bdb;--good:#2b8a3e;--bad:#c92a2a;--fixed:#4263eb;--flex:#f59f00;--once:#adb5bd;--r:14px}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#3b5bdb,#12b886);display:grid;place-items:center;color:#fff;font-weight:800}
+header h1{font-size:17px;margin:0}header .sub{color:var(--mute);font-size:12px}
+header .sp{flex:1}
+button,.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;cursor:pointer;color:var(--ink)}
+button:hover{border-color:#c5cad6}button.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
+main{max-width:1320px;margin:0 auto;padding:20px 24px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.card h2{font-size:14px;margin:0 0 2px}.card .hint{color:var(--mute);font-size:12px;margin:0 0 12px}
+#drop{max-width:640px;margin:60px auto;text-align:center;padding:48px;border:2px dashed #c5cad6;border-radius:20px;background:#fff;cursor:pointer;transition:.15s}
+#drop.over{border-color:var(--brand);background:#eef2ff}#drop h2{font-size:22px;margin:8px 0}
+#drop ol{text-align:left;display:inline-block;color:var(--mute);margin:16px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.kpi .l{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.kpi .v{font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:12px;margin-top:2px}.up{color:var(--good)}.down{color:var(--bad)}
+.story{background:linear-gradient(90deg,#eef2ff,#e6fcf5);border:1px solid #dbe4ff;border-radius:var(--r);padding:14px 18px;margin-bottom:16px;font-size:15px}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.lever{padding:12px 0;border-top:1px solid var(--line)}.lever:first-of-type{border-top:0}
+.lever .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lever label{font-weight:600}.lever .val{font-variant-numeric:tabular-nums;color:var(--brand);font-weight:700}
+.lever small{color:var(--mute);display:block;margin-top:2px}
+input[type=range]{width:100%;accent-color:var(--brand);margin-top:6px}
+input[type=number],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+.inl{display:flex;gap:6px;margin-top:6px}.inl>*{flex:1}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.presets button{font-size:12px;padding:5px 9px;border-radius:20px}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.charts .wide{grid-column:1/-1}.cw{position:relative;height:270px}
+table{width:100%;border-collapse:collapse}th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
+td{padding:7px 8px;border-bottom:1px solid #f1f3f5;vertical-align:middle;font-variant-numeric:tabular-nums}
+tr.grp td{background:#f8f9fc;font-weight:700;font-size:12px;color:#495057}
+td.n{text-align:right;white-space:nowrap}.spark{display:block}
+.pct{display:flex;align-items:center;gap:6px;min-width:210px}.pct input{margin:0}.pct b{width:44px;text-align:right;font-size:12px}
+.pct button{padding:2px 7px;font-size:12px}
+.tag{font-size:11px;padding:2px 4px;border-radius:6px;width:92px}
+.imp{font-weight:600}.zero{color:#ced4da}
+.ev{display:grid;grid-template-columns:1fr 92px 80px 26px;gap:6px;margin-top:6px}.ev input,.ev select{padding:5px 6px;font-size:12px}
+.ev button{padding:0;color:var(--bad)}
+.tbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.tbar input[type=search]{flex:1;min-width:180px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;font:inherit}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute)}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+.scroll{max-height:620px;overflow:auto}
+.compare{display:flex;gap:6px;align-items:center}
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;background:#f1f3f5;font-size:12px}
+footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
+@media(max-width:980px){.grid,.charts{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Y</div>
+  <div><h1>ynab_projection</h1><div class="sub">What-if planning for your YNAB budget</div></div>
+  <div class="sp"></div>
+  <div class="compare" id="cmpBox" hidden>
+    <button id="pin" title="Freeze the current scenario as a comparison line">📌 Pin as baseline</button>
+    <button id="reset">Reset</button>
+    <button id="exp">Export CSV</button>
+    <label class="btn">New file<input type="file" id="file2" accept=".csv" hidden></label>
+  </div>
+</header>
+<main>
+  <section id="drop">
+    <div style="font-size:40px">📂</div>
+    <h2>Drop your YNAB export here</h2>
+    <div class="hint" style="color:var(--mute)">or click to choose a .csv. Your file stays in this browser and is never uploaded.</div>
+    <ol><li>In YNAB, open <b>All Accounts</b> (or one account)</li><li>Click <b>Export</b> and pick the register CSV</li><li>Drop the file here. ynab_projection reads the latest 12 months.</li></ol>
+    <input type="file" id="file" accept=".csv" hidden>
+    <div id="err" style="color:var(--bad);margin-top:14px"></div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="story" id="story"></div>
+    <div class="kpis">
+      <div class="card kpi"><div class="l">Projected savings · 12 mo</div><div class="v" id="k1"></div><div class="d" id="k1d"></div></div>
+      <div class="card kpi"><div class="l">Savings rate</div><div class="v" id="k2"></div><div class="d" id="k2d"></div></div>
+      <div class="card kpi"><div class="l">Tightest month</div><div class="v" id="k3"></div><div class="d" id="k3d"></div></div>
+      <div class="card kpi"><div class="l" id="k4l">Goal progress</div><div class="v" id="k4"></div><div class="d" id="k4d"></div></div>
+    </div>
+
+    <div class="grid">
+      <aside class="card">
+        <h2>Scenario levers</h2><p class="hint">Projections start from last year's category spending, month by month. Move a lever to see the effect.</p>
+        <div class="presets" id="presets"></div>
+        <div class="lever"><div class="row"><label>Raise</label><span class="val" id="vRaise"></span></div>
+          <input type="range" id="raise" min="-30" max="30" step="0.5"><div class="inl"><select id="raiseMonth"></select></div><small>Applies to recurring income from the selected month on</small></div>
+        <div class="lever"><div class="row"><label>Extra expected income</label><span class="val" id="vExtra"></span></div>
+          <input type="range" id="extra" min="0" max="150000" step="1000"><div class="inl"><select id="extraMonth"></select></div><small>Bonus, side work, RSUs. Enter it after tax.</small></div>
+        <div class="lever"><div class="row"><label>Trim all flexible spending</label><span class="val" id="vFlex"></span></div>
+          <input type="range" id="flexAll" min="-30" max="30" step="1"><small>Moves every flexible category at once. Fixed bills stay as they are.</small></div>
+        <div class="lever"><div class="row"><label>Inflation on flexible spending</label><span class="val" id="vInf"></span></div>
+          <input type="range" id="inflation" min="0" max="10" step="0.5"><small>Fixed bills are never inflated</small></div>
+        <div class="lever"><div class="row"><label>Fixed bills based on</label></div>
+          <div class="inl"><select id="fixedMode"><option value="avg">Last year, month by month</option><option value="run">Latest 3-month rate</option></select></div>
+          <small>"Latest rate" picks up recent increases, such as a rent change</small></div>
+        <div class="lever"><div class="row"><label>Repeat last year's one-time income</label><input type="checkbox" id="oneTimeIncome"></div>
+          <small id="oneTimeHint"></small></div>
+        <div class="lever"><div class="row"><label>Planned & unexpected events</label><button id="addEv" style="padding:3px 9px">+ Add</button></div>
+          <small>Car repair, a medical bill, a trip, a windfall, a month without pay</small><div id="events"></div></div>
+        <div class="lever"><label>Starting cash & goal</label>
+          <div class="inl"><input type="number" id="start" placeholder="Starting savings $"><input type="number" id="goal" placeholder="Savings goal $"></div></div>
+      </aside>
+
+      <div>
+        <div class="charts">
+          <div class="card wide"><h2>Savings over the next 12 months</h2><p class="hint">Running savings total. Dotted line is last year, dashed line is your pinned baseline.</p><div class="cw"><canvas id="cCum"></canvas></div></div>
+          <div class="card"><h2>Monthly cash flow</h2><p class="hint">Income vs. fixed + flexible spending</p><div class="cw"><canvas id="cMon"></canvas></div></div>
+          <div class="card"><h2>Your biggest levers</h2><p class="hint">Savings gained if each category drops 10%</p><div class="cw"><canvas id="cLev"></canvas></div></div>
+        </div>
+
+        <div class="card">
+          <div class="tbar"><h2 style="margin:0">Categories</h2><input type="search" id="q" placeholder="Filter categories…">
+            <div class="legend"><span><i style="background:var(--fixed)"></i>Fixed</span><span><i style="background:var(--flex)"></i>Flexible</span><span><i style="background:var(--once)"></i>One-time</span></div></div>
+          <p class="hint">Change each category from last year by a percentage, or reclassify it. <b>Fixed</b> bills repeat and aren't inflated. <b>One-time</b> spending is left out of the projection. <b>Exclude</b> removes a category entirely.</p>
+          <div class="scroll"><table id="tbl"><thead><tr><th>Category</th><th class="n">Last 12 mo</th><th>Trend</th><th>Type</th><th>Change vs last year</th><th class="n">Projected</th><th class="n">Savings impact</th></tr></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+    </div>
+    <footer>ynab_projection is a planning aid, not financial advice. Processing happens entirely in your browser. Not affiliated with YNAB.</footer>
+  </section>
+</main>
+
+<script>
+const E = YnabProjection, $ = id => document.getElementById(id);
+const fmt = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(Math.round(v)).toLocaleString();
+const fmtK = v => (v < 0 ? "−" : "") + "$" + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(Math.abs(v) >= 1e5 ? 0 : 1) + "k" : Math.round(Math.abs(v)));
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let A = null, S = E.defaultScenario(), pinned = null, charts = {}, actual = null, storeKey = "";
+
+/* ---------- loading ---------- */
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+["dragover", "dragenter"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => ev.dataTransfer.files[0] && load(ev.dataTransfer.files[0]));
+$("file").onchange = e => e.target.files[0] && load(e.target.files[0]);
+$("file2").onchange = e => e.target.files[0] && load(e.target.files[0]);
+
+function load(file) {
+  file.text().then(t => {
+    try { A = E.analyze(t); } catch (e) { $("err").textContent = e.message; return; }
+    storeKey = "ynab_projection:" + A.histLabels[0] + A.cats.length;
+    S = E.defaultScenario();
+    try { const saved = JSON.parse(localStorage.getItem(storeKey)); if (saved) S = Object.assign(S, saved); } catch {}
+    actual = E.actual(A); pinned = null;
+    drop.hidden = true; $("app").hidden = false; $("cmpBox").hidden = false;
+    setupControls(); buildTable(); render();
+  });
+}
+
+/* ---------- controls ---------- */
+const PRESETS = {
+  "Base": s => Object.assign(s, { raise: 0, extra: 0, flexAll: 0, inflation: 0, events: [] }),
+  "3% raise": s => Object.assign(s, { raise: 3, raiseMonth: 0 }),
+  "+$50k income": s => Object.assign(s, { extra: 50000, extraMonth: -1 }),
+  "Lean year −10%": s => Object.assign(s, { flexAll: -10 }),
+  "Inflation 4%": s => Object.assign(s, { inflation: 4 }),
+  "Emergency": s => { s.events = s.events.concat([{ name: "Unexpected expense", kind: "expense", month: 3, amount: 8000 }]); },
+  "Job gap (2 mo)": s => { s.events = s.events.concat([{ name: "Pay gap", kind: "gap", month: 6, amount: 2 }]); },
+};
+function setupControls() {
+  const opts = (lead) => lead + A.projLabels.map((l, i) => `<option value="${i}">${l}</option>`).join("");
+  $("raiseMonth").innerHTML = opts("").replace(/<option value="(\d+)">/g, '<option value="$1">Starting ');
+  $("extraMonth").innerHTML = opts('<option value="-1">Spread evenly across 12 months</option>').replace(/<option value="(\d+)">(?!Spread)/g, '<option value="$1">Arrives in ');
+  const oneT = A.income.oneTime.reduce((a, b) => a + b, 0);
+  $("oneTimeHint").textContent = `Last year had ${fmt(oneT)} in irregular deposits (refunds, reimbursements, gifts). These are left out unless you check this box.`;
+  $("presets").innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join("");
+  $("presets").onclick = e => { const p = e.target.dataset.p; if (!p) return; PRESETS[p](S); syncControls(); render(); };
+  ["raise", "extra", "flexAll", "inflation"].forEach(id => $(id).oninput = e => { S[id] = +e.target.value; render(); });
+  ["raiseMonth", "extraMonth"].forEach(id => $(id).onchange = e => { S[id] = +e.target.value; render(); });
+  $("fixedMode").onchange = e => { S.fixedMode = e.target.value; render(); };
+  $("oneTimeIncome").onchange = e => { S.oneTimeIncome = e.target.checked; render(); };
+  $("start").oninput = e => { S.start = +e.target.value || 0; render(); };
+  $("goal").oninput = e => { S.goal = +e.target.value || 0; render(); };
+  $("addEv").onclick = () => { S.events.push({ name: "Car repair", kind: "expense", month: 2, amount: 3000 }); renderEvents(); render(); };
+  $("pin").onclick = () => { pinned = E.project(A, S).cum.slice(); render(); };
+  $("reset").onclick = () => { S = E.defaultScenario(); pinned = null; syncControls(); buildTable(); render(); };
+  $("exp").onclick = exportCSV;
+  $("q").oninput = buildTable;
+  syncControls();
+}
+function syncControls() {
+  ["raise", "extra", "flexAll", "inflation", "raiseMonth", "extraMonth", "fixedMode"].forEach(id => $(id).value = S[id]);
+  $("oneTimeIncome").checked = S.oneTimeIncome; $("start").value = S.start || ""; $("goal").value = S.goal || "";
+  renderEvents(); buildTable();
+}
+function renderEvents() {
+  $("events").innerHTML = S.events.map((v, i) => `<div class="ev" data-i="${i}">
+    <input value="${esc(v.name)}" data-f="name">
+    <select data-f="kind"><option value="expense">Expense $</option><option value="income">Windfall $</option><option value="gap">Months w/o pay</option></select>
+    <input type="number" value="${v.amount}" data-f="amount">
+    <button data-del="${i}" title="Remove">✕</button>
+    <select data-f="month" style="grid-column:1/-1">${A.projLabels.map((l, m) => `<option value="${m}">${l}</option>`).join("")}</select></div>`).join("");
+  $("events").querySelectorAll(".ev").forEach(row => {
+    const v = S.events[row.dataset.i];
+    row.querySelector('[data-f=kind]').value = v.kind; row.querySelector('[data-f=month]').value = v.month;
+  });
+  $("events").oninput = $("events").onchange = e => {
+    const row = e.target.closest(".ev"), f = e.target.dataset.f; if (!row || !f) return;
+    S.events[row.dataset.i][f] = f === "name" || f === "kind" ? e.target.value : +e.target.value; render();
+  };
+  $("events").onclick = e => { if (e.target.dataset.del != null) { S.events.splice(+e.target.dataset.del, 1); renderEvents(); render(); } };
+}
+
+/* ---------- category table ---------- */
+function spark(m, color) {
+  const mx = Math.max(...m.map(Math.abs), 1), w = 84, h = 22;
+  return `<svg class="spark" width="${w}" height="${h}">${m.map((v, i) => { const bh = Math.max(1, Math.abs(v) / mx * (h - 2)); return `<rect x="${i * 7}" y="${h - bh}" width="5" height="${bh}" rx="1" fill="${v < 0 ? "#12b886" : color}" opacity=".85"/>`; }).join("")}</svg>`;
+}
+const typeOf = c => S.type[c.id] || c.type;
+const COL = { fixed: "var(--fixed)", flex: "var(--flex)", once: "var(--once)", exclude: "#dee2e6" };
+function buildTable() {
+  if (!A) return;
+  const q = ($("q").value || "").toLowerCase(); let html = "", lastG = "";
+  for (const c of A.cats) {
+    if (q && !c.id.toLowerCase().includes(q)) continue;
+    if (c.group !== lastG) { lastG = c.group; html += `<tr class="grp"><td colspan="7">${esc(c.group)}</td></tr>`; }
+    const t = typeOf(c), p = S.pct[c.id] || 0;
+    html += `<tr data-id="${esc(c.id)}"><td>${esc(c.name)}</td><td class="n">${fmt(c.total)}</td>
+      <td>${spark(c.m, COL[c.type])}</td>
+      <td><select class="tag" data-type style="border-left:4px solid ${COL[t]}">${["fixed", "flex", "once", "exclude"].map(o => `<option value="${o}"${o === t ? " selected" : ""}>${{ fixed: "Fixed", flex: "Flexible", once: "One-time", exclude: "Exclude" }[o]}</option>`).join("")}</select></td>
+      <td><div class="pct"><button data-step="-5">−5</button><input type="range" min="-100" max="100" step="1" value="${p}" data-pct ${t === "once" || t === "exclude" ? "disabled" : ""}><button data-step="5">+5</button><b data-pv>${p > 0 ? "+" : ""}${p}%</b></div></td>
+      <td class="n" data-proj></td><td class="n imp" data-imp></td></tr>`;
+  }
+  $("tbl").tBodies[0].innerHTML = html;
+  updateRows();
+}
+$("tbl").addEventListener("input", e => {
+  const tr = e.target.closest("tr"); if (!tr || !tr.dataset.id) return;
+  if (e.target.dataset.pct != null) { S.pct[tr.dataset.id] = +e.target.value; tr.querySelector("[data-pv]").textContent = (+e.target.value > 0 ? "+" : "") + e.target.value + "%"; render(true); }
+});
+$("tbl").addEventListener("change", e => {
+  const tr = e.target.closest("tr"); if (!tr || e.target.dataset.type == null) return;
+  const c = A.cats.find(x => x.id === tr.dataset.id);
+  if (e.target.value === c.type) delete S.type[c.id]; else S.type[c.id] = e.target.value;
+  buildTable(); render();
+});
+$("tbl").addEventListener("click", e => {
+  if (e.target.dataset.step == null) return;
+  const tr = e.target.closest("tr"), id = tr.dataset.id, t = typeOf(A.cats.find(x => x.id === id));
+  if (t === "once" || t === "exclude") return;
+  S.pct[id] = Math.max(-100, Math.min(100, (S.pct[id] || 0) + +e.target.dataset.step));
+  tr.querySelector("[data-pct]").value = S.pct[id]; tr.querySelector("[data-pv]").textContent = (S.pct[id] > 0 ? "+" : "") + S.pct[id] + "%";
+  render(true);
+});
+function updateRows() {
+  const P = E.project(A, S), base = E.project(A, Object.assign({}, S, { pct: {} }));
+  $("tbl").querySelectorAll("tr[data-id]").forEach(tr => {
+    const id = tr.dataset.id, imp = base.byCat[id] - P.byCat[id];
+    tr.querySelector("[data-proj]").textContent = fmt(P.byCat[id]);
+    const ie = tr.querySelector("[data-imp]");
+    ie.textContent = Math.abs(imp) < 1 ? "—" : fmt(imp, true); ie.className = "n imp " + (Math.abs(imp) < 1 ? "zero" : imp > 0 ? "up" : "down");
+  });
+}
+
+/* ---------- render ---------- */
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.color = "#6b7385";
+const money = { ticks: { callback: v => fmtK(v) }, grid: { color: "#f1f3f5" } };
+function chart(id, cfg) { if (charts[id]) { charts[id].data = cfg.data; charts[id].options = cfg.options; charts[id].update("none"); } else charts[id] = new Chart($(id), cfg); }
+
+function render(fromTable) {
+  if (!A) return;
+  localStorage.setItem(storeKey, JSON.stringify(S));
+  const P = E.project(A, S), T = P.totals;
+  $("vRaise").textContent = (S.raise > 0 ? "+" : "") + S.raise + "%";
+  $("vExtra").textContent = fmt(S.extra);
+  $("vFlex").textContent = (S.flexAll > 0 ? "+" : "") + S.flexAll + "%";
+  $("vInf").textContent = S.inflation + "%";
+
+  // KPIs
+  const delta = T.net - actual.total, rate = T.net / (T.inc || 1), lastRate = actual.total / (actual.inc.reduce((a, b) => a + b, 0) || 1);
+  $("k1").textContent = fmt(T.net); $("k1").className = "v " + (T.net < 0 ? "down" : "");
+  $("k1d").innerHTML = `<span class="${delta >= 0 ? "up" : "down"}">${fmt(delta, true)}</span> vs last 12 months (${fmt(actual.total)})`;
+  $("k2").textContent = (rate * 100).toFixed(1) + "%";
+  $("k2d").innerHTML = `Last year: ${(lastRate * 100).toFixed(1)}%`;
+  const lo = P.net.indexOf(Math.min(...P.net));
+  $("k3").textContent = fmt(P.net[lo]); $("k3").className = "v " + (P.net[lo] < 0 ? "down" : "");
+  $("k3d").textContent = `${A.projLabels[lo]} · ${P.net.filter(v => v < 0).length} month(s) spend more than they earn`;
+  if (S.goal > 0) {
+    const hit = P.cum.findIndex(v => v >= S.goal);
+    $("k4l").textContent = "Goal " + fmt(S.goal);
+    $("k4").textContent = Math.min(999, Math.round(P.cum[11] / S.goal * 100)) + "%";
+    $("k4d").textContent = hit >= 0 ? `Reached in ${A.projLabels[hit]}` : `Short by ${fmt(S.goal - P.cum[11])} at year end`;
+  } else {
+    $("k4l").textContent = "Fixed bills covered";
+    const fixedMo = T.fixed / 12, incMo = T.inc / 12;
+    $("k4").textContent = (incMo / (fixedMo || 1)).toFixed(1) + "×";
+    $("k4d").textContent = `${fmt(fixedMo)}/mo in fixed bills · set a goal to track progress`;
+  }
+
+  // Story
+  const changed = [];
+  if (S.raise) changed.push(`a ${S.raise}% raise`);
+  if (S.extra) changed.push(`${fmt(S.extra)} in extra income`);
+  if (S.flexAll) changed.push(`flexible spending ${S.flexAll > 0 ? "up" : "down"} ${Math.abs(S.flexAll)}%`);
+  if (S.inflation) changed.push(`${S.inflation}% inflation`);
+  const nCat = Object.values(S.pct).filter(Boolean).length; if (nCat) changed.push(`${nCat} category adjustment${nCat > 1 ? "s" : ""}`);
+  if (S.events.length) changed.push(`${S.events.length} event${S.events.length > 1 ? "s" : ""}`);
+  $("story").innerHTML = `With ${changed.length ? changed.join(", ") : "last year's patterns repeating"}, you'd ${T.net >= 0 ? "save" : "fall short by"} <b>${fmt(Math.abs(T.net))}</b> by ${A.projLabels[11]}. That's <b>${fmt(Math.abs(T.net) / 12)}/month</b>, ${delta >= 0 ? "" : ""}<b class="${delta >= 0 ? "up" : "down"}">${fmt(Math.abs(delta))} ${delta >= 0 ? "more" : "less"}</b> than you kept over the last 12 months.`;
+
+  // Cumulative
+  const ds = [
+    { label: "Projected", data: P.cum, borderColor: "#3b5bdb", backgroundColor: "rgba(59,91,219,.10)", fill: "origin", tension: .3, borderWidth: 3, pointRadius: 3 },
+    { label: `Last year (${A.histLabels[0]}–${A.histLabels[11]})`, data: actual.cum.map(v => v + S.start), borderColor: "#adb5bd", borderDash: [3, 4], pointRadius: 0, tension: .3, fill: false },
+  ];
+  if (pinned) ds.push({ label: "Pinned baseline", data: pinned, borderColor: "#f76707", borderDash: [8, 5], pointRadius: 0, tension: .3, fill: false });
+  if (S.goal > 0) ds.push({ label: "Goal", data: Array(12).fill(S.goal), borderColor: "#2b8a3e", borderWidth: 1.5, pointRadius: 0, fill: false });
+  chart("cCum", { type: "line", data: { labels: A.projLabels, datasets: ds },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { y: money, x: { grid: { display: false } } },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.raw)}` } } } } });
+
+  // Monthly
+  chart("cMon", { type: "bar", data: { labels: A.projLabels.map(l => l.split(" ")[0]), datasets: [
+      { label: "Income", data: P.inc, backgroundColor: "#51cf66", stack: "i", borderRadius: 4 },
+      { label: "Fixed", data: P.fixed, backgroundColor: "#4263eb", stack: "e" },
+      { label: "Flexible", data: P.flex, backgroundColor: "#fcc419", stack: "e" },
+      { label: "Events", data: P.ev, backgroundColor: "#fa5252", stack: "e", borderRadius: 4 },
+      { label: "Net", type: "line", data: P.net, borderColor: "#1d2433", pointBackgroundColor: P.net.map(v => v < 0 ? "#c92a2a" : "#1d2433"), borderWidth: 2, tension: .3 }] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { y: money, x: { grid: { display: false } } },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.raw)}` } } } } });
+
+  // Levers: savings gained per 10% cut
+  const lev = A.cats.filter(c => !["once", "exclude"].includes(typeOf(c))).map(c => ({ n: c.name, v: P.byCat[c.id] * 0.1 }))
+    .filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8);
+  chart("cLev", { type: "bar", data: { labels: lev.map(x => x.n.length > 26 ? x.n.slice(0, 25) + "…" : x.n), datasets: [{ data: lev.map(x => x.v), backgroundColor: "#12b886", borderRadius: 5 }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, scales: { x: money, y: { grid: { display: false } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `Save ${fmt(c.raw)} by cutting 10%` } } } } });
+
+  updateRows();
+}
+
+function exportCSV() {
+  const P = E.project(A, S);
+  const lines = [["Month", "Income", "Fixed", "Flexible", "Events", "Net", "Cumulative"].join(",")]
+    .concat(A.projLabels.map((l, i) => [l, P.inc[i], P.fixed[i], P.flex[i], P.ev[i], P.net[i], P.cum[i]].map((v, j) => j ? v.toFixed(2) : v).join(",")))
+    .concat(["", "Category,Last 12 mo,Type,Change %,Projected"])
+    .concat(A.cats.map(c => [`"${c.id}"`, c.total.toFixed(2), typeOf(c), S.pct[c.id] || 0, P.byCat[c.id].toFixed(2)].join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = "ynab_projection.csv"; a.click();
+}
+</script>
+</body>
+</html>
