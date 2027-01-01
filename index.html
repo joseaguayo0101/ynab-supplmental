@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ynab_projection · 12-month projections for YNAB</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-sankey@0.12.1/dist/chartjs-chart-sankey.min.js"></script>
 <script src="engine.js"></script>
 <style>
 :root{--bg:#f6f7fb;--card:#fff;--ink:#1d2433;--mute:#6b7385;--line:#e6e8ef;--brand:#3b5bdb;--good:#2b8a3e;--bad:#c92a2a;--fixed:#4263eb;--flex:#f59f00;--once:#adb5bd;--r:14px}
@@ -36,7 +37,7 @@ input[type=number],select{font:inherit;padding:6px 8px;border:1px solid var(--li
 .inl{display:flex;gap:6px;margin-top:6px}.inl>*{flex:1}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.presets button{font-size:12px;padding:5px 9px;border-radius:20px}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
-.charts .wide{grid-column:1/-1}.cw{position:relative;height:270px}
+.charts .wide{grid-column:1/-1}.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0;padding:5px 12px;font-size:12px}.seg button.on{background:var(--brand);color:#fff}.shead{display:flex;justify-content:space-between;align-items:start;gap:10px}.cw{position:relative;height:270px}
 table{width:100%;border-collapse:collapse}th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
 td{padding:7px 8px;border-bottom:1px solid #f1f3f5;vertical-align:middle;font-variant-numeric:tabular-nums}
 tr.grp td{background:#f8f9fc;font-weight:700;font-size:12px;color:#495057}
@@ -113,6 +114,9 @@ footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
       <div>
         <div class="charts">
           <div class="card wide"><h2>Savings over the next 12 months</h2><p class="hint">Running savings total. Dotted line is last year, dashed line is your pinned baseline.</p><div class="cw"><canvas id="cCum"></canvas></div></div>
+          <div class="card wide"><div class="shead"><div><h2>Where the money comes from and goes</h2><p class="hint" id="sankeyHint">Income sources → total income → categories → payees. The top 4 payees are shown by name; all others are grouped as "Other".</p></div>
+            <div class="seg" id="sankeyMode"><button data-m="actual" class="on">Last 12 months</button><button data-m="projected">Projected</button></div></div>
+            <div class="cw" style="height:560px"><canvas id="cSankey"></canvas></div></div>
           <div class="card"><h2>Monthly cash flow</h2><p class="hint">Income vs. fixed + flexible spending</p><div class="cw"><canvas id="cMon"></canvas></div></div>
           <div class="card"><h2>Your biggest levers</h2><p class="hint">Savings gained if each category drops 10%</p><div class="cw"><canvas id="cLev"></canvas></div></div>
         </div>
@@ -134,6 +138,7 @@ const E = YnabProjection, $ = id => document.getElementById(id);
 const fmt = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(Math.round(v)).toLocaleString();
 const fmtK = v => (v < 0 ? "−" : "") + "$" + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(Math.abs(v) >= 1e5 ? 0 : 1) + "k" : Math.round(Math.abs(v)));
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let sankeyMode = "actual";
 let A = null, S = E.defaultScenario(), pinned = null, charts = {}, actual = null, storeKey = "";
 
 /* ---------- loading ---------- */
@@ -185,6 +190,8 @@ function setupControls() {
   $("pin").onclick = () => { pinned = E.project(A, S).cum.slice(); render(); };
   $("reset").onclick = () => { S = E.defaultScenario(); pinned = null; syncControls(); buildTable(); render(); };
   $("exp").onclick = exportCSV;
+  $("sankeyMode").onclick = e => { const m = e.target.dataset.m; if (!m) return; sankeyMode = m;
+    $("sankeyMode").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); render(); };
   $("q").oninput = buildTable;
   syncControls();
 }
@@ -335,7 +342,26 @@ function render(fromTable) {
     options: { indexAxis: "y", maintainAspectRatio: false, scales: { x: money, y: { grid: { display: false } } },
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `Save ${fmt(c.raw)} by cutting 10%` } } } } });
 
+  renderSankey();
   updateRows();
+}
+
+const NODE_COL = { i: "#2f9e44", b: "#3b5bdb", c: "#f59f00", p: "#868e96", s: "#7048e8" };
+function renderSankey() {
+  const F = E.flows(A, S, sankeyMode, 4);
+  const labels = {}; Object.keys(F.node).forEach(k => {
+    const name = k.slice(2), v = F.node[k];
+    labels[k] = `${name.length > 30 ? name.slice(0, 29) + "…" : name}  ${fmtK(v)}`;
+  });
+  const col = k => (k === "s:Drawn from savings" ? "#e8590c" : NODE_COL[k[0]]);
+  const column = {}; Object.keys(F.node).forEach(k => (column[k] = { i: 0, b: 1, c: 2, p: 3 }[k[0]] ?? (k === "s:Saved" ? 2 : 0)));
+  $("sankeyHint").textContent = `${sankeyMode === "actual" ? "Last 12 months" : "Projected next 12 months (current scenario)"}: ${fmt(F.income)} in, ${fmt(F.expenses)} out. Income sources → total income → categories → payees. Top 4 payees (${F.topPayees.join(", ")}) are named; all others are grouped as "Other". Transfers are excluded.`;
+  chart("cSankey", { type: "sankey", data: { datasets: [{
+      data: F.links, labels, column, size: "max", nodeWidth: 12, nodePadding: 8, borderWidth: 0,
+      colorFrom: c => col(c.dataset.data[c.dataIndex].from), colorTo: c => col(c.dataset.data[c.dataIndex].to), colorMode: "gradient", alpha: 0.45,
+      font: { size: 11 }, color: "#1d2433" }] },
+    options: { maintainAspectRatio: false, layout: { padding: { right: 8 } }, plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: c => { const l = c.raw; return `${l.from.slice(2)} → ${l.to.slice(2)}: ${fmt(l.flow)}`; } } } } } });
 }
 
 function exportCSV() {

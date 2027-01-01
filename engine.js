@@ -63,11 +63,14 @@
         continue;
       }
       if (t.group === "Inflow" || /ready to assign|to be budgeted/i.test(t.cat)) {
-        incTx.push({ payee: t.payee, mi, amt: t.amt }); continue;
+        incTx.push({ payee: t.payee || "Unknown source", mi, amt: t.amt }); continue;
       }
       const group = t.group || "Uncategorized", key = t.cat || "Uncategorized";
       const id = group + ": " + key;
-      (cats[id] ||= { id, group, name: key, m: z() }).m[mi] -= t.amt;   // spending positive, refunds net out
+      const c = (cats[id] ||= { id, group, name: key, m: z(), payees: {} });
+      c.m[mi] -= t.amt;                                                  // spending positive, refunds net out
+      const pn = t.payee || "Unknown payee";
+      c.payees[pn] = (c.payees[pn] || 0) - t.amt;
     }
 
     // Income: deposits from a source seen in 6+ months = recurring; everything else = one-time
@@ -75,6 +78,8 @@
     incTx.forEach(t => (srcMonths[t.payee] ||= new Set()).add(t.mi));
     const income = { recurring: z(), oneTime: z() };
     incTx.forEach(t => (srcMonths[t.payee].size >= 6 ? income.recurring : income.oneTime)[t.mi] += t.amt);
+    income.sources = {};
+    incTx.forEach(t => { const x = (income.sources[t.payee] ||= { total: 0, recurring: srcMonths[t.payee].size >= 6 }); x.total += t.amt; });
 
     const list = Object.values(cats).map(c => {
       c.m = c.m.map(v => Math.round(v * 100) / 100);
@@ -135,6 +140,60 @@
     return { inc, exp, net, cum: net.map(v => (r += v)), total: net.reduce((a, b) => a + b, 0) };
   }
 
-  const api = { parseCSV, analyze, project, actual, defaultScenario, catValue };
+  /* Sankey flows: income sources → Total income → categories → payees (top N payees, rest "Other").
+     mode "actual" = last 12 months from the file; "projected" = current scenario. */
+  function flows(A, S, mode, topN = 4) {
+    const proj = mode === "projected", P = proj ? project(A, S) : null;
+    const inc = {}, add = (o, k, v) => { if (v > 0.5) o[k] = (o[k] || 0) + v; };
+    const recTot = A.income.recurring.reduce((a, b) => a + b, 0);
+    let recFactor = 1;
+    if (proj && recTot) {
+      const avgPay = recTot / 12;
+      let scaled = A.income.recurring.reduce((a, v, i) => a + v * (i >= S.raiseMonth ? 1 + S.raise / 100 : 1), 0);
+      S.events.forEach(v => { if (v.kind === "gap") scaled -= avgPay * (+v.amount || 1); });
+      recFactor = Math.max(0, scaled) / recTot;
+    }
+    for (const [src, x] of Object.entries(A.income.sources)) {
+      if (!proj) add(inc, src, x.total);
+      else if (x.recurring) add(inc, src, x.total * recFactor);
+      else if (S.oneTimeIncome) add(inc, src, x.total);
+    }
+    if (proj) {
+      add(inc, "Extra expected income", S.extra);
+      S.events.forEach(v => v.kind === "income" && add(inc, v.name || "Windfall", +v.amount || 0));
+    }
+    // category → payee amounts
+    const catPay = {};
+    for (const c of A.cats) {
+      const total = proj ? P.byCat[c.id] : c.total;
+      if (total <= 0.5) continue;
+      const pos = Object.entries(c.payees).filter(([, v]) => v > 0), posSum = pos.reduce((a, [, v]) => a + v, 0) || 1;
+      catPay[c.name] = catPay[c.name] || {};
+      pos.forEach(([p, v]) => add(catPay[c.name], p, total * v / posSum));
+    }
+    if (proj) S.events.forEach(v => v.kind === "expense" && add((catPay["Planned events"] ||= {}), v.name || "Event", +v.amount || 0));
+    const payTot = {};
+    Object.values(catPay).forEach(o => Object.entries(o).forEach(([p, v]) => (payTot[p] = (payTot[p] || 0) + v)));
+    const top = new Set(Object.entries(payTot).sort((a, b) => b[1] - a[1]).slice(0, topN).map(([p]) => p));
+    const links = [], node = {};
+    const link = (from, to, flow) => { if (flow > 0.5) { links.push({ from, to, flow }); node[from] = (node[from] || 0) + flow; } };
+    const incSum = Object.values(inc).reduce((a, b) => a + b, 0);
+    let expSum = 0;
+    Object.entries(inc).forEach(([k, v]) => link("i:" + k, "b:Total income", v));
+    for (const [cat, o] of Object.entries(catPay)) {
+      const ct = Object.values(o).reduce((a, b) => a + b, 0); expSum += ct;
+      link("b:Total income", "c:" + cat, ct);
+      const grouped = {};
+      Object.entries(o).forEach(([p, v]) => add(grouped, top.has(p) ? p : "Other", v));
+      Object.entries(grouped).forEach(([p, v]) => link("c:" + cat, "p:" + p, v));
+    }
+    if (incSum >= expSum) link("b:Total income", "s:Saved", incSum - expSum);
+    else link("s:Drawn from savings", "b:Total income", expSum - incSum);
+    const sums = {}; links.forEach(l => { sums[l.to] = (sums[l.to] || 0) + l.flow; });
+    Object.keys(sums).forEach(k => (node[k] = Math.max(node[k] || 0, sums[k])));
+    return { links, node, topPayees: [...top], income: incSum, expenses: expSum };
+  }
+
+  const api = { flows, parseCSV, analyze, project, actual, defaultScenario, catValue };
   if (typeof module !== "undefined") module.exports = api; else root.YnabProjection = api;
 })(this);
