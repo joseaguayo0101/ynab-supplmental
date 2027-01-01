@@ -21,7 +21,8 @@ Then a balance check against the bank, and reconcile.
 Copy or clone into a skills directory, for example:
 
 ```bash
-git clone https://github.com/joseaguayo0101/ynab-reconcile ~/.pi/agent/skills/ynab-reconcile
+git clone https://github.com/joseaguayo0101/ynab-supplmental /tmp/ynab-supplmental
+cp -R /tmp/ynab-supplmental/ai ~/.pi/agent/skills/ynab-reconcile
 # or ~/.agents/skills/ynab-reconcile for other Agent Skills clients
 ```
 
