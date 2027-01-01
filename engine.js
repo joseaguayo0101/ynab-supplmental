@@ -50,7 +50,7 @@
     const histLabels = [...Array(12)].map((_, i) => label(start + i));
     const projLabels = [...Array(12)].map((_, i) => label(end + 1 + i));
     const accounts = new Set(tx.map(t => t.acct));
-    const cats = {}, incTx = [], savings = Array(12).fill(0), xfers = {};
+    const cats = {}, incTx = [], savings = Array(12).fill(0), xfers = {}, fromSav = Array(12).fill(0);
     const z = () => Array(12).fill(0);
     let skippedInternal = 0;
 
@@ -69,7 +69,9 @@
         continue;
       }
       if (t.group === "Inflow" || /ready to assign|to be budgeted/i.test(t.cat)) {
-        incTx.push({ payee: t.payee || "Unknown source", mi, amt: t.amt }); continue;
+        const p = t.payee || "Unknown source";
+        if (SAVE_CAT_RE.test(p) || SAVINGS_RE.test(p)) { fromSav[mi] += t.amt; continue; }   // money pulled back out of savings
+        incTx.push({ payee: p, mi, amt: t.amt }); continue;
       }
       const group = t.group || "Uncategorized", key = t.cat || "Uncategorized";
       const id = group + ": " + key;
@@ -84,6 +86,7 @@
     incTx.forEach(t => (srcMonths[t.payee] ||= new Set()).add(t.mi));
     const income = { recurring: z(), oneTime: z() };
     incTx.forEach(t => (srcMonths[t.payee].size >= 6 ? income.recurring : income.oneTime)[t.mi] += t.amt);
+    income.fromSavings = fromSav;
     income.sources = {};
     incTx.forEach(t => { const x = (income.sources[t.payee] ||= { total: 0, recurring: srcMonths[t.payee].size >= 6 }); x.total += t.amt; });
 
@@ -186,7 +189,7 @@
     for (const c of A.cats) {
       const ty = typeOf(c), total = proj ? P.byCat[c.id] : c.total;
       if (total <= 0.5) continue;
-      if (ty === "savings") { add(saveDest, c.name + " (budget category)", total); continue; }
+      if (ty === "savings") { add(saveDest, c.name + " category", total); continue; }
       const pos = Object.entries(c.payees).filter(([, v]) => v > 0), ps = pos.reduce((a, [, v]) => a + v, 0) || 1;
       const o = (catPay[c.id] = { label: c.name, pay: {} });
       pos.forEach(([p, v]) => add(o.pay, p, total * v / ps));
@@ -196,6 +199,7 @@
 
     // ---- transfers (actual only): never spending, but they explain where the rest went
     const sourcesIn = {}; let cards = 0, other_ = 0;
+    if (!proj) add(sourcesIn, "Withdrawn from savings", A.income.fromSavings.reduce((a, b) => a + b, 0));
     if (!proj) for (const x of A.xfers) {
       if (x.kind === "savings") x.total >= 0 ? add(saveDest, x.target, x.total) : add(sourcesIn, "From " + x.target, -x.total);
       else if (x.total < 0) add(sourcesIn, "From " + x.target, -x.total);
@@ -215,7 +219,7 @@
     const split = list => { const big = [], small = []; list.sort(desc).forEach(e => (e[1] > th ? big : small).push(e)); return [big, small]; };
     const other = (id, label, col, members) => { const n = node(id, label, col, "other"); n.members = members.map(e => [e[0], e[1]]); return n; };
 
-    node("total", "Total income", 1, "total");
+    node("total", Object.keys(sourcesIn).length ? "Total in" : "Total income", 1, "total");
     const [bi, si] = split([...Object.entries(inc).map(([k, v]) => [k, v, "income"]), ...Object.entries(sourcesIn).map(([k, v]) => [k, v, "draw"])]);
     bi.forEach(([k, v, kind]) => { node("i:" + k, k, 0, kind); link("i:" + k, "total", v); });
     if (si.length) { other("i:~other", "Other income", 0, si); link("i:~other", "total", sumE(si)); }
@@ -249,6 +253,10 @@
       const [bd, sd] = split(Object.entries(saveDest));
       bd.forEach(([k, v]) => { node("d:" + k, k, 3, "savedest"); link("b:save", "d:" + k, v); });
       if (sd.length) { other("d:~other", "Other savings", 3, sd); link("b:save", "d:~other", sumE(sd)); }
+      if (bd.length === 1 && !sd.length) {                       // a single destination just repeats its parent → drop it
+        const id = "d:" + bd[0][0]; delete nodes[id]; for (let i = links.length - 1; i >= 0; i--) if (links[i].t === id) links.splice(i, 1);
+        nodes["b:save"].value = bd[0][1];
+      }
     }
     // payees: top N by name, only if above 2%; the rest → Other
     const top = Object.entries(payTot).sort(desc).filter(([, v]) => v > th).slice(0, topN).map(([p]) => p);

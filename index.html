@@ -37,11 +37,11 @@ input[type=number],select{font:inherit;padding:6px 8px;border:1px solid var(--li
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.presets button{font-size:12px;padding:5px 9px;border-radius:20px}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
 .charts .wide{grid-column:1/-1}.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0;padding:5px 12px;font-size:12px}.seg button.on{background:var(--brand);color:#fff}.shead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}.shead>div:first-child{flex:1 1 420px;min-width:0}.shead .seg{flex:0 0 auto;white-space:nowrap}.seg button{white-space:nowrap}
-.sankey{position:relative;overflow-x:auto}.sankey svg{display:block}
+.sankey{position:relative;width:100%}.sankey svg{display:block}
 .sankey path.lk{transition:opacity .12s}.sankey svg.dim path.lk{opacity:.08}.sankey svg.dim path.lk.hi{opacity:.75}
 .sankey svg.dim g.nd{opacity:.35}.sankey svg.dim g.nd.hi{opacity:1}
 .sankey text{font-size:12px;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;fill:#1d2433}
-.sankey text .amt{fill:#6b7385;font-weight:400}.sankey text.colh{font-size:11px;fill:#868e96;text-transform:uppercase;letter-spacing:.06em;stroke:none}
+.sankey text .amt,.sankey text.sub{fill:#6b7385;font-weight:400}.sankey{overflow-x:auto;overflow-y:hidden}.sankey text.colh{font-size:11px;fill:#868e96;text-transform:uppercase;letter-spacing:.06em;stroke:none}
 .sankey g.nd{cursor:pointer}
 #tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:7px 10px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);z-index:50;display:none;max-width:320px}
 #tip b{font-weight:600}#tip .m{color:#adb5bd}
@@ -382,48 +382,68 @@ const GROUP_PAL = ["#f76707", "#e64980", "#1c7ed6", "#0ca678", "#ae3ec9", "#f59f
 const KIND_COL = { income: "#2f9e44", draw: "#fd7e14", total: "#364fc7", spend: "#f76707", save: "#7048e8", card: "#868e96",
   xfer: "#adb5bd", left: "#12b886", savedest: "#9775fa", payee: "#495057", other: "#adb5bd" };
 const svgEsc = s => esc(String(s));
+const MEAS = document.createElement("canvas").getContext("2d");
+const tw = (t, bold) => { MEAS.font = `${bold ? 600 : 400} 12px ${getComputedStyle(document.body).fontFamily}`; return MEAS.measureText(t).width; };
+const fit = (t, w, bold = true) => { if (tw(t, bold) <= w) return t; let lo = 1, hi = t.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; tw(t.slice(0, m).trimEnd() + "…", bold) <= w ? (lo = m) : (hi = m - 1); }
+  return t.slice(0, lo).trimEnd() + "…"; };
 function renderSankey() {
   const F = E.flows(A, S, sankeyMode, 4), box = $("sankey");
-  const W = Math.max(1000, box.clientWidth || 1100), NW = 12, GAP = 7, MIN = 22, TOP = 30, LEFT = 230, RIGHT = 210;
+  // Fit the card exactly: no horizontal overflow, nothing clipped at the right edge.
+  let W = Math.max(640, Math.floor(box.clientWidth) || 1000), NW = 10, GAP = 10, MIN = 36, TOP = 34, PAD = 8, RIB = 56;
   const groups = [...new Set(A.cats.map(c => c.group))], catGroup = {};
   A.cats.forEach(c => (catGroup["c:" + c.id] = c.group));
   const color = n => n.kind === "cat" ? GROUP_PAL[groups.indexOf(catGroup[n.id]) % GROUP_PAL.length] : KIND_COL[n.kind];
-  const flowH = 420, k = flowH / Math.max(1, ...F.cols.map(c => c.reduce((a, n) => a + n.value, 0)));
-  const FR = [0, .2, .42, .70, 1], colX = i => LEFT + FR[i] * (W - LEFT - RIGHT - NW);
+  const pctOf = v => F.income ? Math.round(v / F.income * 100) : 0;
+  const pct = v => { const p = F.income ? v / F.income * 100 : 0; return p >= 1 ? Math.round(p) + "%" : p > 0 ? "<1%" : "0%"; };
+  const amtOf = n => `${fmt(n.value)} · ${pct(n.value)}`;
+  // Two-line labels (name / amount · %). Column widths come from measured text, not fixed fractions.
+  const need = F.cols.map(col => Math.ceil(Math.max(40, ...col.map(n => Math.max(tw(n.label, true), tw(amtOf(n)))))));
+  const fixedW = 5 * NW + 2 * PAD + RIB + 3 * (PAD + RIB / 2);
+  const f = 1;
+  const cap = need.map(w => Math.max(64, Math.floor(w * f)));
+  const minGap = [RIB, ...[1, 2, 3].map(i => cap[i] + PAD + RIB / 2)];
+  const LEFT = cap[0] + PAD, RIGHT = cap[4] + PAD;
+  const natural = LEFT + RIGHT + 5 * NW + minGap.reduce((a, b) => a + b, 0);
+  if (natural > W) W = natural;
+  const extra = Math.max(0, W - LEFT - RIGHT - 5 * NW - minGap.reduce((a, b) => a + b, 0));
+  const gap = minGap.map(g => g + extra / 4), X = [LEFT];
+  for (let i = 0; i < 4; i++) X.push(X[i] + NW + gap[i]);
+  const flowH = 440, k = flowH / Math.max(1, ...F.cols.map(c => c.reduce((a, n) => a + n.value, 0)));
   let H = 0;
-  F.cols.forEach(col => {                          // stack nodes; every node gets a readable slot
+  F.cols.forEach(col => {                          // stack nodes; every node gets a slot tall enough for two lines
     let y = 0;
     col.forEach(n => { n.h = Math.max(2, n.value * k); n.slot = Math.max(n.h, MIN); n.y = y + (n.slot - n.h) / 2; y += n.slot + GAP; });
     col.height = y - GAP; H = Math.max(H, col.height);
   });
-  F.cols.forEach((col, i) => { const off = TOP + (H - col.height) / 2; col.forEach(n => { n.y += off; n.x = colX(i); }); });
-  // ribbon offsets: outgoing in target order, incoming in source order
+  F.cols.forEach((col, i) => { const off = TOP + (H - col.height) / 2; col.forEach(n => { n.y += off; n.x = X[i]; }); });
   const by = id => F.nodes[id];
   const out = {}, inc = {};
   F.links.forEach(l => { (out[l.s] ||= []).push(l); (inc[l.t] ||= []).push(l); });
   const place = (arr, key, end) => arr.sort((a, b) => by(a[key]).y - by(b[key]).y).reduce((y, l) => { l[end] = y; return y + l.v * k; }, 0);
   Object.entries(out).forEach(([id, arr]) => { const n = by(id), used = place(arr, "t", "sy"); arr.forEach(l => (l.sy += n.y + (n.h - used) / 2)); });
   Object.entries(inc).forEach(([id, arr]) => { const n = by(id), used = place(arr, "s", "ty"); arr.forEach(l => (l.ty += n.y + (n.h - used) / 2)); });
-  const pctOf = v => F.income ? Math.round(v / F.income * 100) : 0;
-  const pct = v => { const p = F.income ? v / F.income * 100 : 0; return p >= 1 ? Math.round(p) + "%" : p > 0 ? "<1%" : "0%"; };
-  const trunc = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
-  const room = i => i >= 4 ? RIGHT - 14 : colX(i + 1) - colX(i) - NW - 14;   // px available for a label in column i
-  let svg = `<svg width="${W}" height="${TOP + H + 10}" role="img" aria-label="Money flow diagram">`;
-  ["Income sources", "", "Where it went", "Categories & savings", "Top payees"].forEach((h, i) =>
-    h && (svg += `<text class="colh" x="${i ? colX(i) : colX(0) + NW}" y="14"${i ? "" : ' text-anchor="end"'}>${h}</text>`));
+  let svg = `<svg width="${W}" height="${TOP + H + 8}" viewBox="0 0 ${W} ${TOP + H + 8}" role="img" aria-label="Money flow diagram">`;
+  ["Income sources", "", "Where it went", "Categories & savings", "Top payees"].forEach((h, i) => {
+    if (!h) return;
+    const avail = i === 0 ? cap[0] : i === 4 ? cap[4] + NW : X[i + 1] - X[i] - 12;
+    svg += `<text class="colh" x="${i ? X[i] : X[0] + NW}" y="14"${i ? "" : ' text-anchor="end"'}>${svgEsc(fit(h.toUpperCase(), avail, false))}</text>`;
+  });
   F.links.forEach((l, j) => {
     const s = by(l.s), t = by(l.t), x0 = s.x + NW, x1 = t.x, mx = (x0 + x1) / 2, w = Math.max(1, l.v * k);
     const d = `M${x0},${l.sy}C${mx},${l.sy} ${mx},${l.ty} ${x1},${l.ty}L${x1},${l.ty + w}C${mx},${l.ty + w} ${mx},${l.sy + w} ${x0},${l.sy + w}Z`;
     svg += `<path class="lk" data-j="${j}" d="${d}" fill="${color(t.kind === "payee" || t.kind === "other" ? s : t)}" opacity=".32"/>`;
   });
   Object.values(F.nodes).filter(n => n.value > 0.5).forEach(n => {
-    const first = n.col === 0, last = n.col === 4, amt = ` ${fmtK(n.value)} · ${pct(n.value)}`;
-    const name = first ? trunc(n.label, 30) : n.kind === "total" ? n.label : trunc(n.label, Math.max(10, Math.floor(room(n.col) / 6.9) - amt.length));
-    svg += `<g class="nd" data-id="${svgEsc(n.id)}"><rect x="${n.x}" y="${n.y}" width="${NW}" height="${n.h}" rx="2" fill="${color(n)}"/>
-      <rect x="${first ? n.x - LEFT + 10 : n.x}" y="${n.y + n.h / 2 - n.slot / 2}" width="${first ? LEFT - 10 + NW : room(n.col) + NW}" height="${n.slot}" fill="transparent"/>
-      ${first
-        ? `<text x="${n.x - 6}" y="${n.y + n.h / 2}" text-anchor="end" dominant-baseline="middle"><tspan font-weight="600">${svgEsc(name)}</tspan><tspan class="amt">${amt}</tspan></text>`
-        : `<text x="${n.x + NW + 6}" y="${n.y + n.h / 2}" dominant-baseline="middle"><tspan font-weight="600">${svgEsc(name)}</tspan><tspan class="amt">${amt}</tspan></text>`}</g>`;
+    const first = n.col === 0, w = cap[n.col], cy = n.y + n.h / 2;
+    const name = fit(n.label, w), amt = fit(amtOf(n), w, false);
+    const tx = first ? n.x - 6 : n.x + NW + 6, anchor = first ? ' text-anchor="end"' : "";
+    const hx = first ? n.x - w - 8 : n.x;
+    svg += `<g class="nd" data-id="${svgEsc(n.id)}"><title>${svgEsc(n.label)}: ${fmt(n.value)}</title>
+      <rect x="${n.x}" y="${n.y}" width="${NW}" height="${n.h}" rx="2" fill="${color(n)}"/>
+      <rect x="${hx}" y="${cy - n.slot / 2}" width="${w + NW + 8}" height="${n.slot}" fill="transparent"/>
+      <text x="${tx}" y="${cy - 7}"${anchor} dominant-baseline="middle" font-weight="600">${svgEsc(name)}</text>
+      <text x="${tx}" y="${cy + 8}"${anchor} dominant-baseline="middle" class="sub">${svgEsc(amt)}</text></g>`;
   });
   box.innerHTML = svg + "</svg>";
   const el = box.querySelector("svg"), tip = $("tip");
@@ -452,7 +472,7 @@ function renderSankey() {
   });
   const kept = F.saved + F.left;
   $("sankeyHint").innerHTML = sankeyMode === "actual"
-    ? `Last 12 months: <b>${fmt(F.earned)}</b> came in${F.drawn > 0.5 ? ` (plus ${fmt(F.drawn)} transferred in from other accounts)` : ""}. <b>${fmt(F.spending)}</b> was spent in budget categories, <b>${fmt(F.saved)}</b> was moved to savings${F.cards > 0.5 ? `, <b>${fmt(F.cards)}</b> paid credit cards` : ""}${F.left > 0.5 ? `, and <b>${fmt(F.left)}</b> stayed in the account` : ""}. Columns are sorted largest to smallest; anything at or below 2% of income is grouped into "Other". Hover to trace a flow; click a category to edit it.`
+    ? `Last 12 months: <b>${fmt(F.earned)}</b> came in${F.drawn > 0.5 ? `, plus <b>${fmt(F.drawn)}</b> withdrawn from savings or transferred in` : ""}. <b>${fmt(F.spending)}</b> was spent in budget categories, <b>${fmt(F.saved)}</b> was moved to savings${F.cards > 0.5 ? `, <b>${fmt(F.cards)}</b> paid credit cards` : ""}${F.left > 0.5 ? `, and <b>${fmt(F.left)}</b> stayed in the account` : ""}. Columns are sorted largest to smallest; anything at or below 2% of income is grouped into "Other". Hover to trace a flow; click a category to edit it.`
     : `Projected next 12 months with your current settings: <b>${fmt(F.income)}</b> in, <b>${fmt(F.spending)}</b> spent, <b>${fmt(kept)}</b> kept (${fmt(F.saved)} planned savings + ${fmt(F.left)} unassigned). Card payments aren't projected because they're transfers.`;
 }
 let rsz; addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(() => A && renderSankey(), 150); });
