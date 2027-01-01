@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ynab_projection · 12-month projections for YNAB</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-sankey@0.12.1/dist/chartjs-chart-sankey.min.js"></script>
 <script src="engine.js"></script>
 <style>
 :root{--bg:#f6f7fb;--card:#fff;--ink:#1d2433;--mute:#6b7385;--line:#e6e8ef;--brand:#3b5bdb;--good:#2b8a3e;--bad:#c92a2a;--fixed:#4263eb;--flex:#f59f00;--once:#adb5bd;--r:14px}
@@ -37,7 +36,18 @@ input[type=number],select{font:inherit;padding:6px 8px;border:1px solid var(--li
 .inl{display:flex;gap:6px;margin-top:6px}.inl>*{flex:1}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.presets button{font-size:12px;padding:5px 9px;border-radius:20px}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
-.charts .wide{grid-column:1/-1}.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0;padding:5px 12px;font-size:12px}.seg button.on{background:var(--brand);color:#fff}.shead{display:flex;justify-content:space-between;align-items:start;gap:10px}.cw{position:relative;height:270px}
+.charts .wide{grid-column:1/-1}.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0;padding:5px 12px;font-size:12px}.seg button.on{background:var(--brand);color:#fff}.shead{display:flex;justify-content:space-between;align-items:start;gap:10px}
+.sankey{position:relative;overflow-x:auto}.sankey svg{display:block}
+.sankey path.lk{transition:opacity .12s}.sankey svg.dim path.lk{opacity:.08}.sankey svg.dim path.lk.hi{opacity:.75}
+.sankey svg.dim g.nd{opacity:.35}.sankey svg.dim g.nd.hi{opacity:1}
+.sankey text{font-size:12px;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;fill:#1d2433}
+.sankey text .amt{fill:#6b7385;font-weight:400}.sankey text.colh{font-size:11px;fill:#868e96;text-transform:uppercase;letter-spacing:.06em;stroke:none}
+.sankey g.nd{cursor:pointer}
+#tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:7px 10px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);z-index:50;display:none;max-width:320px}
+#tip b{font-weight:600}#tip .m{color:#adb5bd}
+.notice{display:flex;gap:10px;align-items:start;background:#fff9db;border:1px solid #ffe066;border-radius:var(--r);padding:12px 16px;margin-bottom:16px;font-size:13px}
+th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--ink)}th .ar{font-size:9px;margin-left:3px}
+td .g{display:block;font-size:11px;color:var(--mute)}.cw{position:relative;height:270px}
 table{width:100%;border-collapse:collapse}th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
 td{padding:7px 8px;border-bottom:1px solid #f1f3f5;vertical-align:middle;font-variant-numeric:tabular-nums}
 tr.grp td{background:#f8f9fc;font-weight:700;font-size:12px;color:#495057}
@@ -58,6 +68,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
 </style>
 </head>
 <body>
+<div id="tip"></div>
 <header>
   <div class="logo">Y</div>
   <div><h1>ynab_projection</h1><div class="sub">What-if planning for your YNAB budget</div></div>
@@ -80,6 +91,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
   </section>
 
   <section id="app" hidden>
+    <div class="notice" id="coverage" hidden></div>
     <div class="story" id="story"></div>
     <div class="kpis">
       <div class="card kpi"><div class="l">Projected savings · 12 mo</div><div class="v" id="k1"></div><div class="d" id="k1d"></div></div>
@@ -114,18 +126,18 @@ footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
       <div>
         <div class="charts">
           <div class="card wide"><h2>Savings over the next 12 months</h2><p class="hint">Running savings total. Dotted line is last year, dashed line is your pinned baseline.</p><div class="cw"><canvas id="cCum"></canvas></div></div>
-          <div class="card wide"><div class="shead"><div><h2>Where the money comes from and goes</h2><p class="hint" id="sankeyHint">Income sources → total income → categories → payees. The top 4 payees are shown by name; all others are grouped as "Other".</p></div>
+          <div class="card wide"><div class="shead"><div><h2>Where the money comes from and goes</h2><p class="hint" id="sankeyHint"></p></div>
             <div class="seg" id="sankeyMode"><button data-m="actual" class="on">Last 12 months</button><button data-m="projected">Projected</button></div></div>
-            <div class="cw" style="height:560px"><canvas id="cSankey"></canvas></div></div>
+            <div id="sankey" class="sankey"></div></div>
           <div class="card"><h2>Monthly cash flow</h2><p class="hint">Income vs. fixed + flexible spending</p><div class="cw"><canvas id="cMon"></canvas></div></div>
           <div class="card"><h2>Your biggest levers</h2><p class="hint">Savings gained if each category drops 10%</p><div class="cw"><canvas id="cLev"></canvas></div></div>
         </div>
 
         <div class="card">
           <div class="tbar"><h2 style="margin:0">Categories</h2><input type="search" id="q" placeholder="Filter categories…">
-            <div class="legend"><span><i style="background:var(--fixed)"></i>Fixed</span><span><i style="background:var(--flex)"></i>Flexible</span><span><i style="background:var(--once)"></i>One-time</span></div></div>
-          <p class="hint">Change each category from last year by a percentage, or reclassify it. <b>Fixed</b> bills repeat and aren't inflated. <b>One-time</b> spending is left out of the projection. <b>Exclude</b> removes a category entirely.</p>
-          <div class="scroll"><table id="tbl"><thead><tr><th>Category</th><th class="n">Last 12 mo</th><th>Trend</th><th>Type</th><th>Change vs last year</th><th class="n">Projected</th><th class="n">Savings impact</th></tr></thead><tbody></tbody></table></div>
+            <div class="legend"><span><i style="background:var(--fixed)"></i>Fixed</span><span><i style="background:var(--flex)"></i>Flexible</span><span><i style="background:var(--once)"></i>One-time</span><span><i style="background:#7048e8"></i>Savings</span></div></div>
+          <p class="hint">Change each category from last year by a percentage, or reclassify it. <b>Fixed</b> bills repeat and aren't inflated. <b>One-time</b> spending is left out of the projection. <b>Savings</b> categories count as money set aside, not spending. <b>Exclude</b> removes a category entirely. Click a column header to sort.</p>
+          <div class="scroll"><table id="tbl"><thead><tr><th data-sort="name">Category</th><th class="n" data-sort="total">Last 12 mo</th><th>Trend</th><th>Type</th><th>Change vs last year</th><th class="n" data-sort="proj">Projected</th><th class="n" data-sort="imp">Savings impact</th></tr></thead><tbody></tbody></table></div>
         </div>
       </div>
     </div>
@@ -138,7 +150,7 @@ const E = YnabProjection, $ = id => document.getElementById(id);
 const fmt = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(Math.round(v)).toLocaleString();
 const fmtK = v => (v < 0 ? "−" : "") + "$" + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(Math.abs(v) >= 1e5 ? 0 : 1) + "k" : Math.round(Math.abs(v)));
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-let sankeyMode = "actual";
+let sankeyMode = "actual", sortBy = { k: "total", dir: -1 };
 let A = null, S = E.defaultScenario(), pinned = null, charts = {}, actual = null, storeKey = "";
 
 /* ---------- loading ---------- */
@@ -224,23 +236,36 @@ function spark(m, color) {
   return `<svg class="spark" width="${w}" height="${h}">${m.map((v, i) => { const bh = Math.max(1, Math.abs(v) / mx * (h - 2)); return `<rect x="${i * 7}" y="${h - bh}" width="5" height="${bh}" rx="1" fill="${v < 0 ? "#12b886" : color}" opacity=".85"/>`; }).join("")}</svg>`;
 }
 const typeOf = c => S.type[c.id] || c.type;
-const COL = { fixed: "var(--fixed)", flex: "var(--flex)", once: "var(--once)", exclude: "#dee2e6" };
+const COL = { fixed: "var(--fixed)", flex: "var(--flex)", savings: "#7048e8", once: "var(--once)", exclude: "#dee2e6" };
 function buildTable() {
   if (!A) return;
-  const q = ($("q").value || "").toLowerCase(); let html = "", lastG = "";
-  for (const c of A.cats) {
-    if (q && !c.id.toLowerCase().includes(q)) continue;
-    if (c.group !== lastG) { lastG = c.group; html += `<tr class="grp"><td colspan="7">${esc(c.group)}</td></tr>`; }
+  const q = ($("q").value || "").toLowerCase();
+  const P = E.project(A, S), base = E.project(A, Object.assign({}, S, { pct: {} }));
+  const val = c => ({ name: c.name.toLowerCase(), total: c.total, proj: P.byCat[c.id],
+    imp: typeOf(c) === "savings" ? 0 : base.byCat[c.id] - P.byCat[c.id] })[sortBy.k];
+  const list = A.cats.filter(c => !q || c.id.toLowerCase().includes(q))
+    .sort((x, y) => { const a = val(x), b = val(y); return (a < b ? -1 : a > b ? 1 : 0) * sortBy.dir || y.total - x.total; });
+  $("tbl").tHead.querySelectorAll("th[data-sort]").forEach(th => {
+    th.querySelector(".ar")?.remove();
+    if (th.dataset.sort === sortBy.k) th.insertAdjacentHTML("beforeend", `<span class="ar">${sortBy.dir < 0 ? "▼" : "▲"}</span>`);
+  });
+  const LBL = { fixed: "Fixed", flex: "Flexible", savings: "Savings", once: "One-time", exclude: "Exclude" };
+  $("tbl").tBodies[0].innerHTML = list.map(c => {
     const t = typeOf(c), p = S.pct[c.id] || 0;
-    html += `<tr data-id="${esc(c.id)}"><td>${esc(c.name)}</td><td class="n">${fmt(c.total)}</td>
+    return `<tr data-id="${esc(c.id)}"><td>${esc(c.name)}<span class="g">${esc(c.group)}</span></td><td class="n">${fmt(c.total)}</td>
       <td>${spark(c.m, COL[c.type])}</td>
-      <td><select class="tag" data-type style="border-left:4px solid ${COL[t]}">${["fixed", "flex", "once", "exclude"].map(o => `<option value="${o}"${o === t ? " selected" : ""}>${{ fixed: "Fixed", flex: "Flexible", once: "One-time", exclude: "Exclude" }[o]}</option>`).join("")}</select></td>
+      <td><select class="tag" data-type style="border-left:4px solid ${COL[t]}">${Object.keys(LBL).map(o => `<option value="${o}"${o === t ? " selected" : ""}>${LBL[o]}</option>`).join("")}</select></td>
       <td><div class="pct"><button data-step="-5">−5</button><input type="range" min="-100" max="100" step="1" value="${p}" data-pct ${t === "once" || t === "exclude" ? "disabled" : ""}><button data-step="5">+5</button><b data-pv>${p > 0 ? "+" : ""}${p}%</b></div></td>
       <td class="n" data-proj></td><td class="n imp" data-imp></td></tr>`;
-  }
-  $("tbl").tBodies[0].innerHTML = html;
+  }).join("");
   updateRows();
 }
+$("tbl").tHead.addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]"); if (!th) return;
+  const k = th.dataset.sort;
+  sortBy = sortBy.k === k ? { k, dir: -sortBy.dir } : { k, dir: k === "name" ? 1 : -1 };
+  buildTable();
+});
 $("tbl").addEventListener("input", e => {
   const tr = e.target.closest("tr"); if (!tr || !tr.dataset.id) return;
   if (e.target.dataset.pct != null) { S.pct[tr.dataset.id] = +e.target.value; tr.querySelector("[data-pv]").textContent = (+e.target.value > 0 ? "+" : "") + e.target.value + "%"; render(true); }
@@ -262,7 +287,7 @@ $("tbl").addEventListener("click", e => {
 function updateRows() {
   const P = E.project(A, S), base = E.project(A, Object.assign({}, S, { pct: {} }));
   $("tbl").querySelectorAll("tr[data-id]").forEach(tr => {
-    const id = tr.dataset.id, imp = base.byCat[id] - P.byCat[id];
+    const id = tr.dataset.id, c = A.cats.find(x => x.id === id), imp = typeOf(c) === "savings" ? 0 : base.byCat[id] - P.byCat[id];
     tr.querySelector("[data-proj]").textContent = fmt(P.byCat[id]);
     const ie = tr.querySelector("[data-imp]");
     ie.textContent = Math.abs(imp) < 1 ? "—" : fmt(imp, true); ie.className = "n imp " + (Math.abs(imp) < 1 ? "zero" : imp > 0 ? "up" : "down");
@@ -304,6 +329,13 @@ function render(fromTable) {
     $("k4d").textContent = `${fmt(fixedMo)}/mo in fixed bills · set a goal to track progress`;
   }
 
+  // Data coverage notice: card payments are transfers; the purchases behind them aren't in this file
+  const cov = $("coverage");
+  if (A.cardOut > 0.5) {
+    cov.hidden = false;
+    cov.innerHTML = `<span style="font-size:18px">⚠️</span><div><b>${fmt(A.cardOut)} went to credit card payments.</b> Those are transfers, so they aren't counted as spending, but the purchases behind them aren't in this export either. Projected spending and savings may look better than reality. For the full picture, export <b>All Accounts</b> from YNAB so card purchases appear in their real categories.</div>`;
+  } else cov.hidden = true;
+
   // Story
   const changed = [];
   if (S.raise) changed.push(`a ${S.raise}% raise`);
@@ -336,7 +368,7 @@ function render(fromTable) {
       plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.raw)}` } } } } });
 
   // Levers: savings gained per 10% cut
-  const lev = A.cats.filter(c => !["once", "exclude"].includes(typeOf(c))).map(c => ({ n: c.name, v: P.byCat[c.id] * 0.1 }))
+  const lev = A.cats.filter(c => !["once", "exclude", "savings"].includes(typeOf(c))).map(c => ({ n: c.name, v: P.byCat[c.id] * 0.1 }))
     .filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8);
   chart("cLev", { type: "bar", data: { labels: lev.map(x => x.n.length > 26 ? x.n.slice(0, 25) + "…" : x.n), datasets: [{ data: lev.map(x => x.v), backgroundColor: "#12b886", borderRadius: 5 }] },
     options: { indexAxis: "y", maintainAspectRatio: false, scales: { x: money, y: { grid: { display: false } } },
@@ -346,23 +378,84 @@ function render(fromTable) {
   updateRows();
 }
 
-const NODE_COL = { i: "#2f9e44", b: "#3b5bdb", c: "#f59f00", p: "#868e96", s: "#7048e8" };
+const GROUP_PAL = ["#f76707", "#e64980", "#1c7ed6", "#0ca678", "#ae3ec9", "#f59f00", "#15aabf", "#74b816", "#d6336c", "#4c6ef5"];
+const KIND_COL = { income: "#2f9e44", draw: "#fd7e14", total: "#364fc7", spend: "#f76707", save: "#7048e8", card: "#868e96",
+  xfer: "#adb5bd", left: "#12b886", savedest: "#9775fa", payee: "#495057", other: "#adb5bd" };
+const svgEsc = s => esc(String(s));
 function renderSankey() {
-  const F = E.flows(A, S, sankeyMode, 4);
-  const labels = {}; Object.keys(F.node).forEach(k => {
-    const name = k.slice(2), v = F.node[k];
-    labels[k] = `${name.length > 30 ? name.slice(0, 29) + "…" : name}  ${fmtK(v)}`;
+  const F = E.flows(A, S, sankeyMode, 4), box = $("sankey");
+  const W = Math.max(1000, box.clientWidth || 1100), NW = 12, GAP = 7, MIN = 22, TOP = 30, LEFT = 230, RIGHT = 210;
+  const groups = [...new Set(A.cats.map(c => c.group))], catGroup = {};
+  A.cats.forEach(c => (catGroup["c:" + c.id] = c.group));
+  const color = n => n.kind === "cat" ? GROUP_PAL[groups.indexOf(catGroup[n.id]) % GROUP_PAL.length] : KIND_COL[n.kind];
+  const flowH = 420, k = flowH / Math.max(1, ...F.cols.map(c => c.reduce((a, n) => a + n.value, 0)));
+  const FR = [0, .2, .42, .70, 1], colX = i => LEFT + FR[i] * (W - LEFT - RIGHT - NW);
+  let H = 0;
+  F.cols.forEach(col => {                          // stack nodes; every node gets a readable slot
+    let y = 0;
+    col.forEach(n => { n.h = Math.max(2, n.value * k); n.slot = Math.max(n.h, MIN); n.y = y + (n.slot - n.h) / 2; y += n.slot + GAP; });
+    col.height = y - GAP; H = Math.max(H, col.height);
   });
-  const col = k => (k === "s:Drawn from savings" ? "#e8590c" : NODE_COL[k[0]]);
-  const column = {}; Object.keys(F.node).forEach(k => (column[k] = { i: 0, b: 1, c: 2, p: 3 }[k[0]] ?? (k === "s:Saved" ? 2 : 0)));
-  $("sankeyHint").textContent = `${sankeyMode === "actual" ? "Last 12 months" : "Projected next 12 months (current scenario)"}: ${fmt(F.income)} in, ${fmt(F.expenses)} out. Income sources → total income → categories → payees. Top 4 payees (${F.topPayees.join(", ")}) are named; all others are grouped as "Other". Transfers are excluded.`;
-  chart("cSankey", { type: "sankey", data: { datasets: [{
-      data: F.links, labels, column, size: "max", nodeWidth: 12, nodePadding: 8, borderWidth: 0,
-      colorFrom: c => col(c.dataset.data[c.dataIndex].from), colorTo: c => col(c.dataset.data[c.dataIndex].to), colorMode: "gradient", alpha: 0.45,
-      font: { size: 11 }, color: "#1d2433" }] },
-    options: { maintainAspectRatio: false, layout: { padding: { right: 8 } }, plugins: { legend: { display: false },
-      tooltip: { callbacks: { label: c => { const l = c.raw; return `${l.from.slice(2)} → ${l.to.slice(2)}: ${fmt(l.flow)}`; } } } } } });
+  F.cols.forEach((col, i) => { const off = TOP + (H - col.height) / 2; col.forEach(n => { n.y += off; n.x = colX(i); }); });
+  // ribbon offsets: outgoing in target order, incoming in source order
+  const by = id => F.nodes[id];
+  const out = {}, inc = {};
+  F.links.forEach(l => { (out[l.s] ||= []).push(l); (inc[l.t] ||= []).push(l); });
+  const place = (arr, key, end) => arr.sort((a, b) => by(a[key]).y - by(b[key]).y).reduce((y, l) => { l[end] = y; return y + l.v * k; }, 0);
+  Object.entries(out).forEach(([id, arr]) => { const n = by(id), used = place(arr, "t", "sy"); arr.forEach(l => (l.sy += n.y + (n.h - used) / 2)); });
+  Object.entries(inc).forEach(([id, arr]) => { const n = by(id), used = place(arr, "s", "ty"); arr.forEach(l => (l.ty += n.y + (n.h - used) / 2)); });
+  const pctOf = v => F.income ? Math.round(v / F.income * 100) : 0;
+  const pct = v => { const p = F.income ? v / F.income * 100 : 0; return p >= 1 ? Math.round(p) + "%" : p > 0 ? "<1%" : "0%"; };
+  const trunc = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+  const room = i => i >= 4 ? RIGHT - 14 : colX(i + 1) - colX(i) - NW - 14;   // px available for a label in column i
+  let svg = `<svg width="${W}" height="${TOP + H + 10}" role="img" aria-label="Money flow diagram">`;
+  ["Income sources", "", "Where it went", "Categories & savings", "Top payees"].forEach((h, i) =>
+    h && (svg += `<text class="colh" x="${i ? colX(i) : colX(0) + NW}" y="14"${i ? "" : ' text-anchor="end"'}>${h}</text>`));
+  F.links.forEach((l, j) => {
+    const s = by(l.s), t = by(l.t), x0 = s.x + NW, x1 = t.x, mx = (x0 + x1) / 2, w = Math.max(1, l.v * k);
+    const d = `M${x0},${l.sy}C${mx},${l.sy} ${mx},${l.ty} ${x1},${l.ty}L${x1},${l.ty + w}C${mx},${l.ty + w} ${mx},${l.sy + w} ${x0},${l.sy + w}Z`;
+    svg += `<path class="lk" data-j="${j}" d="${d}" fill="${color(t.kind === "payee" || t.kind === "other" ? s : t)}" opacity=".32"/>`;
+  });
+  Object.values(F.nodes).filter(n => n.value > 0.5).forEach(n => {
+    const first = n.col === 0, last = n.col === 4, amt = ` ${fmtK(n.value)} · ${pct(n.value)}`;
+    const name = first ? trunc(n.label, 30) : n.kind === "total" ? n.label : trunc(n.label, Math.max(10, Math.floor(room(n.col) / 6.9) - amt.length));
+    svg += `<g class="nd" data-id="${svgEsc(n.id)}"><rect x="${n.x}" y="${n.y}" width="${NW}" height="${n.h}" rx="2" fill="${color(n)}"/>
+      <rect x="${first ? n.x - LEFT + 10 : n.x}" y="${n.y + n.h / 2 - n.slot / 2}" width="${first ? LEFT - 10 + NW : room(n.col) + NW}" height="${n.slot}" fill="transparent"/>
+      ${first
+        ? `<text x="${n.x - 6}" y="${n.y + n.h / 2}" text-anchor="end" dominant-baseline="middle"><tspan font-weight="600">${svgEsc(name)}</tspan><tspan class="amt">${amt}</tspan></text>`
+        : `<text x="${n.x + NW + 6}" y="${n.y + n.h / 2}" dominant-baseline="middle"><tspan font-weight="600">${svgEsc(name)}</tspan><tspan class="amt">${amt}</tspan></text>`}</g>`;
+  });
+  box.innerHTML = svg + "</svg>";
+  const el = box.querySelector("svg"), tip = $("tip");
+  const show = (e, html) => { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = Math.min(innerWidth - 330, e.clientX + 14) + "px"; tip.style.top = e.clientY + 14 + "px"; };
+  const hide = () => { tip.style.display = "none"; el.classList.remove("dim"); el.querySelectorAll(".hi").forEach(x => x.classList.remove("hi")); };
+  el.querySelectorAll("path.lk").forEach(p => {
+    const l = F.links[p.dataset.j];
+    p.onmousemove = e => { el.classList.add("dim"); p.classList.add("hi");
+      show(e, `<b>${svgEsc(by(l.s).label)} → ${svgEsc(by(l.t).label)}</b><br>${fmt(l.v)} <span class="m">· ${pct(l.v)} of income</span>`); };
+    p.onmouseleave = hide;
+  });
+  el.querySelectorAll("g.nd").forEach(g => {
+    const n = by(g.dataset.id);
+    g.onmousemove = e => {
+      el.classList.add("dim"); g.classList.add("hi");
+      el.querySelectorAll("path.lk").forEach(p => { const l = F.links[p.dataset.j];
+        if (l.s === n.id || l.t === n.id) { p.classList.add("hi"); el.querySelector(`g.nd[data-id="${CSS.escape(l.s === n.id ? l.t : l.s)}"]`)?.classList.add("hi"); } });
+      const extra = n.kind === "cat" ? `<br><span class="m">${pctOf(n.value) < 1 ? "<1" : pctOf(n.value)}% of income · ${Math.round(n.value / (F.spending || 1) * 100)}% of spending · click to edit</span>`
+        : `<br><span class="m">${pct(n.value)} of income</span>`;
+      const mem = n.members ? `<br><span class="m">Each ≤2% of income, grouped:</span>` + n.members.sort((a, b) => b[1] - a[1]).slice(0, 10)
+        .map(([l, v]) => `<br>· ${svgEsc(l)} <span class="m">${fmt(v)}</span>`).join("") + (n.members.length > 10 ? `<br><span class="m">+ ${n.members.length - 10} more</span>` : "") : "";
+      show(e, `<b>${svgEsc(n.label)}</b>${n.members ? ` <span class="m">(${n.members.length})</span>` : ""}<br>${fmt(n.value)}${extra}${mem}`);
+    };
+    g.onmouseleave = hide;
+    if (n.kind === "cat") g.onclick = () => { $("q").value = n.label; buildTable(); $("tbl").scrollIntoView({ behavior: "smooth", block: "center" }); };
+  });
+  const kept = F.saved + F.left;
+  $("sankeyHint").innerHTML = sankeyMode === "actual"
+    ? `Last 12 months: <b>${fmt(F.earned)}</b> came in${F.drawn > 0.5 ? ` (plus ${fmt(F.drawn)} transferred in from other accounts)` : ""}. <b>${fmt(F.spending)}</b> was spent in budget categories, <b>${fmt(F.saved)}</b> was moved to savings${F.cards > 0.5 ? `, <b>${fmt(F.cards)}</b> paid credit cards` : ""}${F.left > 0.5 ? `, and <b>${fmt(F.left)}</b> stayed in the account` : ""}. Columns are sorted largest to smallest; anything at or below 2% of income is grouped into "Other". Hover to trace a flow; click a category to edit it.`
+    : `Projected next 12 months with your current settings: <b>${fmt(F.income)}</b> in, <b>${fmt(F.spending)}</b> spent, <b>${fmt(kept)}</b> kept (${fmt(F.saved)} planned savings + ${fmt(F.left)} unassigned). Card payments aren't projected because they're transfers.`;
 }
+let rsz; addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(() => A && renderSankey(), 150); });
 
 function exportCSV() {
   const P = E.project(A, S);
