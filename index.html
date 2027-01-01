@@ -53,11 +53,22 @@ td{padding:7px 8px;border-bottom:1px solid #f1f3f5;vertical-align:middle;font-va
 tr.grp td{background:#f8f9fc;font-weight:700;font-size:12px;color:#495057}
 td.n{text-align:right;white-space:nowrap}.spark{display:block}
 .pct{display:flex;align-items:center;gap:6px;min-width:210px}.pct input{margin:0}.pct b{width:44px;text-align:right;font-size:12px}
-.pct button{padding:2px 7px;font-size:12px}
+.pct button{padding:4px 9px;font-size:12px;min-height:28px}
 .tag{font-size:11px;padding:2px 4px;border-radius:6px;width:92px}
 .imp{font-weight:600}.zero{color:#ced4da}
-.ev{display:grid;grid-template-columns:1fr 92px 80px 26px;gap:6px;margin-top:6px}.ev input,.ev select{padding:5px 6px;font-size:12px}
-.ev button{padding:0;color:var(--bad)}
+.grid>*,.charts>*,.kpis>*,main>section>*{min-width:0}.sankey{overflow-x:auto;overflow-y:hidden;max-width:100%}.cw{min-width:0}aside input,aside select{min-width:0;max-width:100%}
+.ev{border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px;background:#fafbfd;display:grid;gap:6px;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px;grid-template-areas:"name name del" "kind amt amt" "month month month"}
+.ev input,.ev select{padding:6px 7px;font-size:12px;width:100%}
+.ev [data-f=name]{grid-area:name}.ev [data-f=kind]{grid-area:kind}.ev .amtw{grid-area:amt;position:relative}.ev [data-f=month]{grid-area:month}
+.ev .amtw span{position:absolute;left:7px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--mute);pointer-events:none}
+.ev .amtw.cur input{padding-left:16px}.ev .amtw.mo input{padding-right:26px}.ev .amtw.mo span{left:auto;right:7px}
+.ev button{grid-area:del;padding:0;color:var(--bad);width:28px;height:28px;border-radius:7px}
+.ev .evsum{grid-column:1/-1;font-size:11px;color:var(--mute)}
+.fld{display:block;font-size:11px;color:var(--mute);margin:8px 0 3px}.money{position:relative}.money span{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--mute);font-size:13px}
+.money input{padding-left:20px}
+.goalbar{height:8px;background:#edf0f5;border-radius:6px;overflow:hidden;margin-top:8px}.goalbar i{display:block;height:100%;background:var(--good);border-radius:6px}
+.hdr-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .tbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.tbar input[type=search]{flex:1;min-width:180px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;font:inherit}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--mute)}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 .scroll{max-height:620px;overflow:auto}
@@ -65,6 +76,8 @@ td.n{text-align:right;white-space:nowrap}.spark{display:block}
 .pill{display:inline-block;padding:1px 8px;border-radius:20px;background:#f1f3f5;font-size:12px}
 footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
 @media(max-width:980px){.grid,.charts{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){main{padding:12px}header{flex-wrap:wrap;padding:10px 12px}.compare{width:100%;flex-wrap:wrap}.compare>*{flex:1 1 auto}
+ .kpis{grid-template-columns:1fr}.kpi .v{font-size:24px}.pct{min-width:150px}.story{font-size:14px}}
 </style>
 </head>
 <body>
@@ -119,13 +132,17 @@ footer{color:var(--mute);font-size:12px;text-align:center;margin-top:24px}
           <small id="oneTimeHint"></small></div>
         <div class="lever"><div class="row"><label>Planned & unexpected events</label><button id="addEv" style="padding:3px 9px">+ Add</button></div>
           <small>Car repair, a medical bill, a trip, a windfall, a month without pay</small><div id="events"></div></div>
-        <div class="lever"><label>Starting cash & goal</label>
-          <div class="inl"><input type="number" id="start" placeholder="Starting savings $"><input type="number" id="goal" placeholder="Savings goal $"></div></div>
+        <div class="lever"><label>Savings balance & goal</label>
+          <small>Adds today's savings to the projection, so you see a balance instead of just the change.</small>
+          <span class="fld">Savings you have today</span><div class="money"><span>$</span><input type="number" id="start" min="0" step="100" placeholder="0"></div>
+          <span class="fld">Goal balance</span><div class="inl" style="margin-top:0"><div class="money"><span>$</span><input type="number" id="goal" min="0" step="100" placeholder="e.g. 100000"></div>
+            <select id="goalMonth" aria-label="Goal date"></select></div>
+          <div id="goalOut"></div></div>
       </aside>
 
       <div>
         <div class="charts">
-          <div class="card wide"><h2>Savings over the next 12 months</h2><p class="hint">Running savings total. Dotted line is last year, dashed line is your pinned baseline.</p><div class="cw"><canvas id="cCum"></canvas></div></div>
+          <div class="card wide"><h2 id="cumTitle">Savings over the next 12 months</h2><p class="hint" id="cumHint">Running total of what you keep. Dotted line is last year, dashed line is your pinned baseline.</p><div class="cw"><canvas id="cCum"></canvas></div></div>
           <div class="card wide"><div class="shead"><div><h2>Where the money comes from and goes</h2><p class="hint" id="sankeyHint"></p></div>
             <div class="seg" id="sankeyMode"><button data-m="actual" class="on">Last 12 months</button><button data-m="projected">Projected</button></div></div>
             <div id="sankey" class="sankey"></div></div>
@@ -196,9 +213,12 @@ function setupControls() {
   ["raiseMonth", "extraMonth"].forEach(id => $(id).onchange = e => { S[id] = +e.target.value; render(); });
   $("fixedMode").onchange = e => { S.fixedMode = e.target.value; render(); };
   $("oneTimeIncome").onchange = e => { S.oneTimeIncome = e.target.checked; render(); };
-  $("start").oninput = e => { S.start = +e.target.value || 0; render(); };
-  $("goal").oninput = e => { S.goal = +e.target.value || 0; render(); };
-  $("addEv").onclick = () => { S.events.push({ name: "Car repair", kind: "expense", month: 2, amount: 3000 }); renderEvents(); render(); };
+  $("start").oninput = e => { S.start = Math.max(0, +e.target.value || 0); render(); };
+  $("goal").oninput = e => { S.goal = Math.max(0, +e.target.value || 0); render(); };
+  $("goalMonth").innerHTML = A.projLabels.map((l, i) => `<option value="${i}">by ${l}</option>`).join("");
+  $("goalMonth").onchange = e => { S.goalMonth = +e.target.value; render(); };
+  $("addEv").onclick = () => { S.events.push({ name: "Car repair", kind: "expense", month: 2, amount: 3000 }); renderEvents(); render();
+    $("events").lastElementChild?.querySelector("[data-f=name]").select(); };
   $("pin").onclick = () => { pinned = E.project(A, S).cum.slice(); render(); };
   $("reset").onclick = () => { S = E.defaultScenario(); pinned = null; syncControls(); buildTable(); render(); };
   $("exp").onclick = exportCSV;
@@ -209,25 +229,41 @@ function setupControls() {
 }
 function syncControls() {
   ["raise", "extra", "flexAll", "inflation", "raiseMonth", "extraMonth", "fixedMode"].forEach(id => $(id).value = S[id]);
-  $("oneTimeIncome").checked = S.oneTimeIncome; $("start").value = S.start || ""; $("goal").value = S.goal || "";
+  $("oneTimeIncome").checked = S.oneTimeIncome; $("start").value = S.start || ""; $("goal").value = S.goal || ""; $("goalMonth").value = S.goalMonth ?? 11;
   renderEvents(); buildTable();
 }
+const EV_KINDS = { expense: "Expense", income: "Windfall", gap: "Pay gap" };
 function renderEvents() {
-  $("events").innerHTML = S.events.map((v, i) => `<div class="ev" data-i="${i}">
-    <input value="${esc(v.name)}" data-f="name">
-    <select data-f="kind"><option value="expense">Expense $</option><option value="income">Windfall $</option><option value="gap">Months w/o pay</option></select>
-    <input type="number" value="${v.amount}" data-f="amount">
-    <button data-del="${i}" title="Remove">✕</button>
-    <select data-f="month" style="grid-column:1/-1">${A.projLabels.map((l, m) => `<option value="${m}">${l}</option>`).join("")}</select></div>`).join("");
-  $("events").querySelectorAll(".ev").forEach(row => {
-    const v = S.events[row.dataset.i];
-    row.querySelector('[data-f=kind]').value = v.kind; row.querySelector('[data-f=month]').value = v.month;
-  });
+  $("events").innerHTML = S.events.map((v, i) => {
+    const gap = v.kind === "gap";
+    return `<div class="ev" data-i="${i}">
+    <input data-f="name" value="${esc(v.name)}" placeholder="Name" aria-label="Event name">
+    <button data-del="${i}" title="Remove event" aria-label="Remove event">✕</button>
+    <select data-f="kind" aria-label="Event type">${Object.entries(EV_KINDS).map(([k, l]) => `<option value="${k}"${k === v.kind ? " selected" : ""}>${l}</option>`).join("")}</select>
+    <div class="amtw ${gap ? "mo" : "cur"}"><span>${gap ? "mo" : "$"}</span><input data-f="amount" type="number" min="0" step="${gap ? 0.5 : 100}" value="${v.amount}" aria-label="${gap ? "Months without pay" : "Amount"}"></div>
+    <select data-f="month" aria-label="Month">${A.projLabels.map((l, m) => `<option value="${m}"${m === +v.month ? " selected" : ""}>${gap ? "From " : ""}${l}</option>`).join("")}</select>
+    <div class="evsum" data-sum></div></div>`;
+  }).join("");
+  updateEventSummaries();
   $("events").oninput = $("events").onchange = e => {
     const row = e.target.closest(".ev"), f = e.target.dataset.f; if (!row || !f) return;
-    S.events[row.dataset.i][f] = f === "name" || f === "kind" ? e.target.value : +e.target.value; render();
+    const v = S.events[row.dataset.i];
+    if (f === "kind") { const was = v.kind; v.kind = e.target.value;
+      if ((was === "gap") !== (v.kind === "gap")) v.amount = v.kind === "gap" ? 1 : 3000;
+      renderEvents(); render(); return; }
+    v[f] = f === "name" ? e.target.value : Math.max(0, +e.target.value || 0);
+    render();
   };
   $("events").onclick = e => { if (e.target.dataset.del != null) { S.events.splice(+e.target.dataset.del, 1); renderEvents(); render(); } };
+}
+function updateEventSummaries() {
+  if (!A) return;
+  const P = E.project(A, S), base = E.project(A, Object.assign({}, S, { events: [] }));
+  $("events").querySelectorAll(".ev").forEach(row => {
+    const v = S.events[row.dataset.i]; if (!v) return;
+    const alone = E.project(A, Object.assign({}, S, { events: [v] })), d = alone.totals.net - base.totals.net;
+    row.querySelector("[data-sum]").innerHTML = `${d >= 0 ? "Adds" : "Costs"} <b class="${d >= 0 ? "up" : "down"}">${fmt(Math.abs(d))}</b> to 12-month savings`;
+  });
 }
 
 /* ---------- category table ---------- */
@@ -317,17 +353,33 @@ function render(fromTable) {
   const lo = P.net.indexOf(Math.min(...P.net));
   $("k3").textContent = fmt(P.net[lo]); $("k3").className = "v " + (P.net[lo] < 0 ? "down" : "");
   $("k3d").textContent = `${A.projLabels[lo]} · ${P.net.filter(v => v < 0).length} month(s) spend more than they earn`;
+  const gm = S.goalMonth ?? 11, avgSpend = T.exp / 12, endBal = P.cum[11];
   if (S.goal > 0) {
-    const hit = P.cum.findIndex(v => v >= S.goal);
-    $("k4l").textContent = "Goal " + fmt(S.goal);
-    $("k4").textContent = Math.min(999, Math.round(P.cum[11] / S.goal * 100)) + "%";
-    $("k4d").textContent = hit >= 0 ? `Reached in ${A.projLabels[hit]}` : `Short by ${fmt(S.goal - P.cum[11])} at year end`;
+    const hit = P.cum.findIndex(v => v >= S.goal), atGm = P.cum[gm], short = S.goal - atGm, prog = Math.max(0, Math.min(1, atGm / S.goal));
+    $("k4l").textContent = `Goal ${fmt(S.goal)} by ${A.projLabels[gm]}`;
+    $("k4").textContent = Math.round(prog * 100) + "%"; $("k4").className = "v " + (short > 0 ? "down" : "up");
+    $("k4d").innerHTML = hit >= 0 && hit <= gm ? `On track: reached in <b>${A.projLabels[hit]}</b>` + (hit < gm ? `, ${gm - hit} month${gm - hit > 1 ? "s" : ""} early` : "")
+      : `Short by <b>${fmt(short)}</b>. Save <b>${fmt(short / (gm + 1))}/mo</b> more to make it` + (hit > gm ? ` (reached in ${A.projLabels[hit]} otherwise)` : "");
+    $("goalOut").innerHTML = `<div class="goalbar"><i style="width:${prog * 100}%"></i></div><small>${fmt(atGm)} of ${fmt(S.goal)} by ${A.projLabels[gm]}${short > 0 ? ` · need ${fmt(short / (gm + 1))}/mo more` : " · on track"}</small>`;
   } else {
-    $("k4l").textContent = "Fixed bills covered";
-    const fixedMo = T.fixed / 12, incMo = T.inc / 12;
-    $("k4").textContent = (incMo / (fixedMo || 1)).toFixed(1) + "×";
-    $("k4d").textContent = `${fmt(fixedMo)}/mo in fixed bills · set a goal to track progress`;
+    $("k4l").textContent = S.start > 0 ? "Emergency cushion" : "Fixed bills covered";
+    if (S.start > 0) {
+      $("k4").textContent = (S.start / (avgSpend || 1)).toFixed(1) + " mo"; $("k4").className = "v";
+      $("k4d").textContent = `Today's savings covers this many months of spending (${fmt(avgSpend)}/mo). Set a goal to track it.`;
+    } else {
+      const fixedMo = T.fixed / 12, incMo = T.inc / 12;
+      $("k4").textContent = (incMo / (fixedMo || 1)).toFixed(1) + "×"; $("k4").className = "v";
+      $("k4d").textContent = `Income vs ${fmt(fixedMo)}/mo in fixed bills. Add your savings or a goal to see more.`;
+    }
+    $("goalOut").innerHTML = "";
   }
+  if (S.start > 0) {
+    $("k1d").innerHTML += `<br>Balance: ${fmt(S.start)} → <b>${fmt(endBal)}</b> by ${A.projLabels[11]}`;
+    const low = Math.min(...P.cum); if (low < S.start) $("k3d").textContent += ` · lowest balance ${fmt(low)}`;
+  }
+  $("cumTitle").textContent = S.start > 0 ? "Savings balance over the next 12 months" : "Savings over the next 12 months";
+  $("cumHint").textContent = (S.start > 0 ? `Starts from the ${fmt(S.start)} you have today. ` : "Running total of what you keep (add today's savings in the sidebar to see a balance). ")
+    + "Dotted line is last year, dashed line is your pinned baseline.";
 
   // Data coverage notice: card payments are transfers; the purchases behind them aren't in this file
   const cov = $("coverage");
@@ -344,7 +396,9 @@ function render(fromTable) {
   if (S.inflation) changed.push(`${S.inflation}% inflation`);
   const nCat = Object.values(S.pct).filter(Boolean).length; if (nCat) changed.push(`${nCat} category adjustment${nCat > 1 ? "s" : ""}`);
   if (S.events.length) changed.push(`${S.events.length} event${S.events.length > 1 ? "s" : ""}`);
-  $("story").innerHTML = `With ${changed.length ? changed.join(", ") : "last year's patterns repeating"}, you'd ${T.net >= 0 ? "save" : "fall short by"} <b>${fmt(Math.abs(T.net))}</b> by ${A.projLabels[11]}. That's <b>${fmt(Math.abs(T.net) / 12)}/month</b>, ${delta >= 0 ? "" : ""}<b class="${delta >= 0 ? "up" : "down"}">${fmt(Math.abs(delta))} ${delta >= 0 ? "more" : "less"}</b> than you kept over the last 12 months.`;
+  $("story").innerHTML = `With ${changed.length ? changed.join(", ") : "last year's patterns repeating"}, you'd ${T.net >= 0 ? "save" : "fall short by"} <b>${fmt(Math.abs(T.net))}</b> by ${A.projLabels[11]}. That's <b>${fmt(Math.abs(T.net) / 12)}/month</b>, ${delta >= 0 ? "" : ""}<b class="${delta >= 0 ? "up" : "down"}">${fmt(Math.abs(delta))} ${delta >= 0 ? "more" : "less"}</b> than you kept over the last 12 months.`
+    + (S.start > 0 ? ` Your savings would grow from ${fmt(S.start)} to <b>${fmt(P.cum[11])}</b>.` : "")
+    + (S.goal > 0 ? (P.cum[S.goalMonth ?? 11] >= S.goal ? ` You'd hit your ${fmt(S.goal)} goal on time.` : ` You'd miss your ${fmt(S.goal)} goal by ${fmt(S.goal - P.cum[S.goalMonth ?? 11])}.`) : "");
 
   // Cumulative
   const ds = [
@@ -352,7 +406,8 @@ function render(fromTable) {
     { label: `Last year (${A.histLabels[0]}–${A.histLabels[11]})`, data: actual.cum.map(v => v + S.start), borderColor: "#adb5bd", borderDash: [3, 4], pointRadius: 0, tension: .3, fill: false },
   ];
   if (pinned) ds.push({ label: "Pinned baseline", data: pinned, borderColor: "#f76707", borderDash: [8, 5], pointRadius: 0, tension: .3, fill: false });
-  if (S.goal > 0) ds.push({ label: "Goal", data: Array(12).fill(S.goal), borderColor: "#2b8a3e", borderWidth: 1.5, pointRadius: 0, fill: false });
+  if (S.goal > 0) ds.push({ label: `Goal (${A.projLabels[S.goalMonth ?? 11]})`, data: A.projLabels.map((_, i) => i <= (S.goalMonth ?? 11) ? S.goal : null),
+    borderColor: "#2b8a3e", borderWidth: 1.5, borderDash: [2, 2], pointRadius: A.projLabels.map((_, i) => i === (S.goalMonth ?? 11) ? 5 : 0), pointBackgroundColor: "#2b8a3e", fill: false });
   chart("cCum", { type: "line", data: { labels: A.projLabels, datasets: ds },
     options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { y: money, x: { grid: { display: false } } },
       plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.raw)}` } } } } });
@@ -376,6 +431,7 @@ function render(fromTable) {
 
   renderSankey();
   updateRows();
+  updateEventSummaries();
 }
 
 const GROUP_PAL = ["#f76707", "#e64980", "#1c7ed6", "#0ca678", "#ae3ec9", "#f59f00", "#15aabf", "#74b816", "#d6336c", "#4c6ef5"];

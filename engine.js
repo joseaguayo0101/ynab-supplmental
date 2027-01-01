@@ -108,7 +108,7 @@
   }
 
   const defaultScenario = () => ({ pct: {}, type: {}, raise: 0, raiseMonth: 0, extra: 0, extraMonth: -1,
-    inflation: 0, flexAll: 0, oneTimeIncome: false, fixedMode: "avg", events: [], start: 0, goal: 0 });
+    inflation: 0, flexAll: 0, oneTimeIncome: false, fixedMode: "avg", events: [], start: 0, goal: 0, goalMonth: 11 });
 
   function catValue(c, i, S) {
     const type = S.type[c.id] || c.type;
@@ -119,7 +119,6 @@
   }
 
   function project(A, S) {
-    const avgPay = A.income.recurring.reduce((a, b) => a + b, 0) / 12;
     const inc = [], exp = [], fixed = [], flex = [], ev = [], planned = [], byCat = {};
     A.cats.forEach(c => (byCat[c.id] = 0));
     for (let i = 0; i < 12; i++) {
@@ -132,10 +131,11 @@
         if (ty === "savings") { pl += v; continue; }                    // savings categories aren't spending
         e += v; ty === "fixed" ? (f += v) : (fl += v);
       }
-      for (const v of S.events) if (+v.month === i) {
-        if (v.kind === "income") x += +v.amount || 0;
-        else if (v.kind === "gap") x -= avgPay * (+v.amount || 1);
-        else evx += +v.amount || 0;
+      const pay = A.income.recurring[i] * (i >= S.raiseMonth ? 1 + S.raise / 100 : 1);
+      for (const v of S.events) {
+        const m = +v.month, amt = Math.max(0, +v.amount || 0);
+        if (v.kind === "gap") { if (i >= m) x -= pay * Math.max(0, Math.min(1, m + amt - i)); }
+        else if (m === i) v.kind === "income" ? (x += amt) : (evx += amt);
       }
       inc.push(x); exp.push(e + evx); fixed.push(f); flex.push(fl); ev.push(evx); planned.push(pl);
     }
@@ -170,8 +170,12 @@
     const recTot = A.income.recurring.reduce((a, b) => a + b, 0);
     let recFactor = 1;
     if (proj && recTot) {
-      let scaled = A.income.recurring.reduce((a, v, i) => a + v * (i >= S.raiseMonth ? 1 + S.raise / 100 : 1), 0);
-      S.events.forEach(v => { if (v.kind === "gap") scaled -= recTot / 12 * (+v.amount || 1); });
+      let scaled = 0;
+      A.income.recurring.forEach((v, i) => {
+        let p = v * (i >= S.raiseMonth ? 1 + S.raise / 100 : 1);
+        S.events.forEach(e => { if (e.kind === "gap" && i >= +e.month) p -= p * Math.max(0, Math.min(1, +e.month + Math.max(0, +e.amount || 0) - i)); });
+        scaled += p;
+      });
       recFactor = Math.max(0, scaled) / recTot;
     }
     for (const [src, x] of Object.entries(A.income.sources)) {
@@ -181,7 +185,7 @@
     }
     if (proj) {
       add(inc, "Extra expected income", S.extra);
-      S.events.forEach(v => v.kind === "income" && add(inc, v.name || "Windfall", +v.amount || 0));
+      S.events.forEach(v => v.kind === "income" && add(inc, v.name || "Windfall", Math.max(0, +v.amount || 0)));
     }
 
     // ---- spending categories → payees, savings categories → savings
@@ -195,7 +199,7 @@
       pos.forEach(([p, v]) => add(o.pay, p, total * v / ps));
     }
     if (proj) S.events.forEach(v => v.kind === "expense" &&
-      add((catPay["ev"] ||= { label: "Planned events", pay: {} }).pay, v.name || "Event", +v.amount || 0));
+      add((catPay["ev"] ||= { label: "Planned events", pay: {} }).pay, v.name || "Event", Math.max(0, +v.amount || 0)));
 
     // ---- transfers (actual only): never spending, but they explain where the rest went
     const sourcesIn = {}; let cards = 0, other_ = 0;
